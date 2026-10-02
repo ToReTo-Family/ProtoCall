@@ -1,0 +1,40 @@
+version: '3.8'
+
+services:
+  ml_backend:
+    build:
+      context: ./ml_backend
+      dockerfile: Dockerfile
+    container_name: meeting_protocol_ml
+    restart: unless-stopped
+    
+    # Проброс порта только на localhost хост-машины
+    ports:
+      - "127.0.0.1:8000:8000"
+      
+    # Настройки GPU: СТРОГО GPU 0, так как на GPU 1 свободно всего 9 ГБ!
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ['0'] # Используем только первую видеокарту
+              capabilities: [gpu]
+              
+    # Критически важные настройки памяти для тяжелых моделей
+    shm_size: '16gb'
+    ipc: host
+    
+    # Переменная окружения для дополнительной страховки внутри контейнера
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+
+    # Монтирование томов
+    volumes:
+      - ./data/input_audio:/app/data/input_audio
+      - ./data/speaker_db:/app/data/speaker_db
+      - ./data/output_docs:/app/data/output_docs
+      - model_cache:/root/.cache
+
+volumes:
+  model_cache:

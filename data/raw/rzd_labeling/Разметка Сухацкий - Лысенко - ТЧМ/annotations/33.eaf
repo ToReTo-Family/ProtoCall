@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="" DATE="2024-07-04T13:36:26+03:00"
+    FORMAT="3.0" VERSION="3.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.mpi.nl/tools/elan/EAFv3.0.xsd">
+    <HEADER MEDIA_FILE="" TIME_UNITS="milliseconds">
+        <MEDIA_DESCRIPTOR
+            MEDIA_URL="file:///home/user2/Практика1/Разметка Сухацкий - Лысенко/wav/Аудио ТЧМ/33.wav"
+            MIME_TYPE="audio/x-wav" RELATIVE_MEDIA_URL="../../wav/Аудио ТЧМ/33.wav"/>
+        <PROPERTY NAME="URN">urn:nl-mpi-tools-elan-eaf:7c9dc5ae-969a-433b-bfe5-d64125b9ba0a</PROPERTY>
+        <PROPERTY NAME="lastUsedAnnotationId">29</PROPERTY>
+    </HEADER>
+    <TIME_ORDER>
+        <TIME_SLOT TIME_SLOT_ID="ts1" TIME_VALUE="0"/>
+        <TIME_SLOT TIME_SLOT_ID="ts2" TIME_VALUE="0"/>
+        <TIME_SLOT TIME_SLOT_ID="ts3" TIME_VALUE="0"/>
+        <TIME_SLOT TIME_SLOT_ID="ts4" TIME_VALUE="390"/>
+        <TIME_SLOT TIME_SLOT_ID="ts5" TIME_VALUE="390"/>
+        <TIME_SLOT TIME_SLOT_ID="ts6" TIME_VALUE="1890"/>
+        <TIME_SLOT TIME_SLOT_ID="ts7" TIME_VALUE="1900"/>
+        <TIME_SLOT TIME_SLOT_ID="ts8" TIME_VALUE="1900"/>
+        <TIME_SLOT TIME_SLOT_ID="ts9" TIME_VALUE="1900"/>
+        <TIME_SLOT TIME_SLOT_ID="ts10" TIME_VALUE="1900"/>
+        <TIME_SLOT TIME_SLOT_ID="ts11" TIME_VALUE="1900"/>
+        <TIME_SLOT TIME_SLOT_ID="ts12" TIME_VALUE="4520"/>
+        <TIME_SLOT TIME_SLOT_ID="ts13" TIME_VALUE="4520"/>
+        <TIME_SLOT TIME_SLOT_ID="ts14" TIME_VALUE="4520"/>
+        <TIME_SLOT TIME_SLOT_ID="ts15" TIME_VALUE="4520"/>
+        <TIME_SLOT TIME_SLOT_ID="ts16" TIME_VALUE="4530"/>
+        <TIME_SLOT TIME_SLOT_ID="ts17" TIME_VALUE="4530"/>
+        <TIME_SLOT TIME_SLOT_ID="ts18" TIME_VALUE="4910"/>
+        <TIME_SLOT TIME_SLOT_ID="ts19" TIME_VALUE="4910"/>
+        <TIME_SLOT TIME_SLOT_ID="ts20" TIME_VALUE="8040"/>
+        <TIME_SLOT TIME_SLOT_ID="ts21" TIME_VALUE="8040"/>
+        <TIME_SLOT TIME_SLOT_ID="ts22" TIME_VALUE="8050"/>
+        <TIME_SLOT TIME_SLOT_ID="ts23" TIME_VALUE="8060"/>
+        <TIME_SLOT TIME_SLOT_ID="ts24" TIME_VALUE="8060"/>
+        <TIME_SLOT TIME_SLOT_ID="ts25" TIME_VALUE="8060"/>
+        <TIME_SLOT TIME_SLOT_ID="ts26" TIME_VALUE="11140"/>
+        <TIME_SLOT TIME_SLOT_ID="ts27" TIME_VALUE="11140"/>
+        <TIME_SLOT TIME_SLOT_ID="ts28" TIME_VALUE="11140"/>
+        <TIME_SLOT TIME_SLOT_ID="ts29" TIME_VALUE="11150"/>
+        <TIME_SLOT TIME_SLOT_ID="ts30" TIME_VALUE="11150"/>
+        <TIME_SLOT TIME_SLOT_ID="ts31" TIME_VALUE="11150"/>
+        <TIME_SLOT TIME_SLOT_ID="ts32" TIME_VALUE="11480"/>
+        <TIME_SLOT TIME_SLOT_ID="ts33" TIME_VALUE="11490"/>
+        <TIME_SLOT TIME_SLOT_ID="ts34" TIME_VALUE="12700"/>
+        <TIME_SLOT TIME_SLOT_ID="ts35" TIME_VALUE="12700"/>
+        <TIME_SLOT TIME_SLOT_ID="ts36" TIME_VALUE="12710"/>
+        <TIME_SLOT TIME_SLOT_ID="ts37" TIME_VALUE="12710"/>
+        <TIME_SLOT TIME_SLOT_ID="ts38" TIME_VALUE="12710"/>
+        <TIME_SLOT TIME_SLOT_ID="ts39" TIME_VALUE="12710"/>
+        <TIME_SLOT TIME_SLOT_ID="ts40" TIME_VALUE="13040"/>
+        <TIME_SLOT TIME_SLOT_ID="ts41" TIME_VALUE="13040"/>
+        <TIME_SLOT TIME_SLOT_ID="ts42" TIME_VALUE="15930"/>
+        <TIME_SLOT TIME_SLOT_ID="ts43" TIME_VALUE="15930"/>
+        <TIME_SLOT TIME_SLOT_ID="ts44" TIME_VALUE="15930"/>
+        <TIME_SLOT TIME_SLOT_ID="ts45" TIME_VALUE="15930"/>
+        <TIME_SLOT TIME_SLOT_ID="ts46" TIME_VALUE="15930"/>
+        <TIME_SLOT TIME_SLOT_ID="ts47" TIME_VALUE="15930"/>
+        <TIME_SLOT TIME_SLOT_ID="ts48" TIME_VALUE="18160"/>
+        <TIME_SLOT TIME_SLOT_ID="ts49" TIME_VALUE="18160"/>
+        <TIME_SLOT TIME_SLOT_ID="ts50" TIME_VALUE="18160"/>
+        <TIME_SLOT TIME_SLOT_ID="ts51" TIME_VALUE="18160"/>
+        <TIME_SLOT TIME_SLOT_ID="ts52" TIME_VALUE="18160"/>
+        <TIME_SLOT TIME_SLOT_ID="ts53" TIME_VALUE="18170"/>
+        <TIME_SLOT TIME_SLOT_ID="ts54" TIME_VALUE="19630"/>
+        <TIME_SLOT TIME_SLOT_ID="ts55" TIME_VALUE="19640"/>
+        <TIME_SLOT TIME_SLOT_ID="ts56" TIME_VALUE="20910"/>
+        <TIME_SLOT TIME_SLOT_ID="ts57" TIME_VALUE="20910"/>
+        <TIME_SLOT TIME_SLOT_ID="ts58" TIME_VALUE="20910"/>
+    </TIME_ORDER>
+    <TIER LINGUISTIC_TYPE_REF="default-lt" TIER_ID="default">
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a1"
+                TIME_SLOT_REF1="ts1" TIME_SLOT_REF2="ts7">
+                <ANNOTATION_VALUE>указание №11</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a2"
+                TIME_SLOT_REF1="ts8" TIME_SLOT_REF2="ts12">
+                <ANNOTATION_VALUE>время 8 часов 18 минут</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a3"
+                TIME_SLOT_REF1="ts16" TIME_SLOT_REF2="ts20">
+                <ANNOTATION_VALUE>разрешаю следовать на свободный участок занятого 7 пути</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a4"
+                TIME_SLOT_REF1="ts23" TIME_SLOT_REF2="ts26">
+                <ANNOTATION_VALUE>при запрещающем показании входного светофора л</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a5"
+                TIME_SLOT_REF1="ts29" TIME_SLOT_REF2="ts36">
+                <ANNOTATION_VALUE>маршрут к приёму готов</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a6"
+                TIME_SLOT_REF1="ts37" TIME_SLOT_REF2="ts42">
+                <ANNOTATION_VALUE>участок приёма от выходного а8</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a7"
+                TIME_SLOT_REF1="ts43" TIME_SLOT_REF2="ts48">
+                <ANNOTATION_VALUE>свободен на 15 вагонов</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a8"
+                TIME_SLOT_REF1="ts49" TIME_SLOT_REF2="ts56">
+                <ANNOTATION_VALUE>машинист токарев</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER DEFAULT_LOCALE="en" LINGUISTIC_TYPE_REF="default-lt" TIER_ID="Эмоция">
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a9"
+                TIME_SLOT_REF1="ts2" TIME_SLOT_REF2="ts9">
+                <ANNOTATION_VALUE>neutral</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a10"
+                TIME_SLOT_REF1="ts10" TIME_SLOT_REF2="ts13">
+                <ANNOTATION_VALUE>neutral</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a11"
+                TIME_SLOT_REF1="ts17" TIME_SLOT_REF2="ts21">
+                <ANNOTATION_VALUE>neutral</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a12"
+                TIME_SLOT_REF1="ts24" TIME_SLOT_REF2="ts27">
+                <ANNOTATION_VALUE>neutral</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a13"
+                TIME_SLOT_REF1="ts30" TIME_SLOT_REF2="ts38">
+                <ANNOTATION_VALUE>neutral</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a14"
+                TIME_SLOT_REF1="ts39" TIME_SLOT_REF2="ts44">
+                <ANNOTATION_VALUE>neutral</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a15"
+                TIME_SLOT_REF1="ts45" TIME_SLOT_REF2="ts50">
+                <ANNOTATION_VALUE>neutral</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a16"
+                TIME_SLOT_REF1="ts51" TIME_SLOT_REF2="ts57">
+                <ANNOTATION_VALUE>neutral</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER DEFAULT_LOCALE="en" LINGUISTIC_TYPE_REF="default-lt" TIER_ID="Наличие речи">
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a17"
+                TIME_SLOT_REF1="ts3" TIME_SLOT_REF2="ts4">
+                <ANNOTATION_VALUE>0</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a18"
+                TIME_SLOT_REF1="ts5" TIME_SLOT_REF2="ts6">
+                <ANNOTATION_VALUE>1</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a19"
+                TIME_SLOT_REF1="ts11" TIME_SLOT_REF2="ts14">
+                <ANNOTATION_VALUE>1</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a20"
+                TIME_SLOT_REF1="ts15" TIME_SLOT_REF2="ts18">
+                <ANNOTATION_VALUE>0</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a21"
+                TIME_SLOT_REF1="ts19" TIME_SLOT_REF2="ts22">
+                <ANNOTATION_VALUE>1</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a22"
+                TIME_SLOT_REF1="ts25" TIME_SLOT_REF2="ts28">
+                <ANNOTATION_VALUE>1</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a23"
+                TIME_SLOT_REF1="ts31" TIME_SLOT_REF2="ts32">
+                <ANNOTATION_VALUE>0</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a24"
+                TIME_SLOT_REF1="ts33" TIME_SLOT_REF2="ts34">
+                <ANNOTATION_VALUE>1</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a25"
+                TIME_SLOT_REF1="ts35" TIME_SLOT_REF2="ts41">
+                <ANNOTATION_VALUE>0</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a26"
+                TIME_SLOT_REF1="ts40" TIME_SLOT_REF2="ts46">
+                <ANNOTATION_VALUE>1</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a27"
+                TIME_SLOT_REF1="ts47" TIME_SLOT_REF2="ts52">
+                <ANNOTATION_VALUE>1</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a28"
+                TIME_SLOT_REF1="ts53" TIME_SLOT_REF2="ts54">
+                <ANNOTATION_VALUE>1</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a29"
+                TIME_SLOT_REF1="ts55" TIME_SLOT_REF2="ts58">
+                <ANNOTATION_VALUE>0</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <LINGUISTIC_TYPE GRAPHIC_REFERENCES="false"
+        LINGUISTIC_TYPE_ID="default-lt" TIME_ALIGNABLE="true"/>
+    <LOCALE LANGUAGE_CODE="en"/>
+    <CONSTRAINT
+        DESCRIPTION="Time subdivision of parent annotation's time interval, no time gaps allowed within this interval" STEREOTYPE="Time_Subdivision"/>
+    <CONSTRAINT
+        DESCRIPTION="Symbolic subdivision of a parent annotation. Annotations refering to the same parent are ordered" STEREOTYPE="Symbolic_Subdivision"/>
+    <CONSTRAINT DESCRIPTION="1-1 association with a parent annotation" STEREOTYPE="Symbolic_Association"/>
+    <CONSTRAINT
+        DESCRIPTION="Time alignable annotations within the parent annotation's time interval, gaps are allowed" STEREOTYPE="Included_In"/>
+</ANNOTATION_DOCUMENT>
