@@ -1,8 +1,11 @@
 [project]
-name = "protocall-project"
+name = "protocall"
 version = "0.1.0"
 description = "Система автоматического протоколирования заседаний с диаризацией речи"
 readme = "README.md"
+authors = [
+    { name = "ToReTo-Family", email = "Sariandor@mail.ru" }
+]
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.0.0",
@@ -11,6 +14,7 @@ dependencies = [
     "PyYAML>=6.0",
     "sqlalchemy>=2.1.1",
 ]
+
 
 [project.scripts]
 # Управление спикерами
