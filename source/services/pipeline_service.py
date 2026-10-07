@@ -1,31 +1,62 @@
-"""Оркестратор полного процесса обработки протокола."""
+"""Audio → ASR → acoustic diarization → identity → DiarizationLM → Qwen → DOCX."""
 
+import hashlib
+import json
 import logging
+import platform
+import time
+import uuid
+from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Optional
-from source.services.asr_service import ASRService
-from source.services.speaker_identification_service import SpeakerIdentificationService
-from source.services.llm_service import LLMService
-from source.services.document_service import DocumentService
-from source.models.protocol_models import ProtocolDocument, MeetingTranscript
+
+from pydantic import ValidationError
+
+from source.configs.pipeline_config import PipelineConfig
+from source.models.asr_models import ASRResult
+from source.models.ml_models import AudioInput, DiarizationResult, DiarizedSpeech
+from source.models.protocall_models import (
+    MeetingTranscript,
+    ProtocolDocument,
+    ProtocolSummary,
+)
+from source.services.pipeline_errors import PipelineError, PipelineFormatError
 
 logger = logging.getLogger(__name__)
 
 
 class PipelineService:
-    """Оркестратор полного процесса обработки протокола заседания."""
-    
-    def __init__(self):
-        """Инициализация всех сервисов пайплайна."""
-        logger.info("Инициализация пайплайна обработки протоколов...")
-        
-        self.asr_service = ASRService()
-        self.speaker_service = SpeakerIdentificationService()
-        self.llm_service = LLMService()
-        self.doc_service = DocumentService()
-        
-        logger.info("Пайплайн инициализирован успешно")
-    
+    def __init__(
+        self,
+        config=None,
+        *,
+        asr_service=None,
+        diarization_service=None,
+        speaker_service=None,
+        refinement_service=None,
+        llm_service=None,
+        doc_service=None,
+        audio_preparer=None,
+    ):
+        self.config = config or PipelineConfig.load()
+        self.asr_service = asr_service
+        self.diarization_service = diarization_service
+        self.speaker_service = speaker_service
+        self.refinement_service = refinement_service
+        self.llm_service = llm_service
+        self.doc_service = doc_service
+        self.audio_preparer = audio_preparer
+
+    @staticmethod
+    def _save(value, path):
+        if hasattr(value, "model_dump"):
+            value = value.model_dump(mode="json")
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        temporary.write_text(
+            json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        temporary.replace(path)
+
     def process_meeting(
         self,
         audio_path: Path,
@@ -33,121 +64,289 @@ class PipelineService:
         meeting_number: str,
         meeting_title: str = "",
         secretary_name: str = "",
-        location: str = ""
+        location: str = "",
     ) -> Path:
-        """
-        Полный процесс обработки заседания.
-        
-        Args:
-            audio_path: Путь к аудиофайлу.
-            meeting_date: Дата заседания.
-            meeting_number: Номер протокола.
-            meeting_title: Название заседания.
-            secretary_name: ФИО секретаря.
-            location: Место проведения.
-            
-        Returns:
-            Путь к сгенерированному документу.
-        """
-        logger.info(f"=== Начало обработки: {audio_path.name} ===")
-        logger.info(f"Дата: {meeting_date}, Номер: {meeting_number}")
-        
-        try:
-            # Шаг 1: ASR транскрипция
-            logger.info("Шаг 1/5: Транскрипция аудио...")
-            asr_result = self.asr_service.transcribe_audio(audio_path)
-            asr_output_path = self.asr_service.save_result(asr_result)
-            logger.info(f"ASR результат сохранен: {asr_output_path}")
-            
-            # Шаг 2: Идентификация спикеров
-            logger.info("Шаг 2/5: Идентификация спикеров...")
-            identified_segments = self.speaker_service.process_segments(
-                asr_result.segments,
-                audio_path
-            )
-            
-            # Склейка последовательных сегментов
-            identified_segments = self.speaker_service.merge_consecutive_segments(
-                identified_segments
-            )
-            
-            # Создаем объект транскрипции
-            transcript = MeetingTranscript(
-                meeting_id=f"{meeting_number}_{meeting_date}",
-                audio_file=audio_path.name,
-                segments=identified_segments,
-                total_duration=asr_result.duration
-            )
-            
-            logger.info(f"Идентифицировано спикеров: {len(transcript.unique_speakers)}")
-            
-            # Шаг 3: Генерация саммари через LLM
-            logger.info("Шаг 3/5: Генерация саммари...")
-            summary = self.llm_service.generate_summary(transcript.full_text)
-            
-            # Сохраняем саммари
-            summary_output_path = Path("data/processed/summaries") / f"{meeting_number}_{meeting_date}_summary.json"
-            self.llm_service.save_summary(summary, summary_output_path)
-            
-            # Шаг 4: Формирование объекта протокола
-            logger.info("Шаг 4/5: Формирование протокола...")
-            protocol = ProtocolDocument(
-                meeting_date=meeting_date,
-                meeting_number=meeting_number,
-                meeting_title=meeting_title,
-                secretary_name=secretary_name,
-                location=location,
-                summary=summary,
-                transcript=transcript
-            )
-            
-            # Шаг 5: Генерация Word-документа
-            logger.info("Шаг 5/5: Генерация Word-документа...")
-            output_path = self.doc_service.generate_protocol(protocol)
-            
-            logger.info(f"=== Обработка завершена успешно ===")
-            logger.info(f"Результат: {output_path}")
-            
-            return output_path
-            
-        except Exception as e:
-            logger.error(f"Ошибка в пайплайне: {e}", exc_info=True)
-            raise
-    
-    def process_batch(
-        self,
-        audio_paths: list[Path],
-        meeting_date: str,
-        meeting_numbers: list[str],
-        **kwargs
-    ) -> list[Path]:
-        """
-        Пакетная обработка нескольких заседаний.
-        
-        Args:
-            audio_paths: Список путей к аудиофайлам.
-            meeting_date: Дата заседаний.
-            meeting_numbers: Список номеров протоколов.
-            **kwargs: Дополнительные параметры.
-            
-        Returns:
-            Список путей к сгенерированным документам.
-        """
-        if len(audio_paths) != len(meeting_numbers):
-            raise ValueError("Количество аудиофайлов и номеров должно совпадать")
-        
-        results = []
-        for audio_path, meeting_number in zip(audio_paths, meeting_numbers):
+        from source.services.audio_service import prepare_audio
+        from source.services.diarization_service import DiarizationService
+
+        run_id = uuid.uuid4().hex
+        run_dir = self.config.output_dir / run_id
+        run_dir.mkdir(parents=True, exist_ok=False)
+        packages = {}
+        for package in [
+            "faster-whisper",
+            "pyannote.audio",
+            "sentence-transformers",
+            "transformers",
+            "diarizationlm",
+            "ollama",
+            "torch",
+            "pydantic",
+            "docxtpl",
+        ]:
             try:
-                output_path = self.process_meeting(
-                    audio_path=audio_path,
+                packages[package] = version(package)
+            except PackageNotFoundError:
+                packages[package] = None
+        manifest = {
+            "run_id": run_id,
+            "started_at": datetime.now(UTC).isoformat(),
+            "status": "running",
+            "config": self.config.model_dump(mode="json"),
+            "python": platform.python_version(),
+            "packages": packages,
+            "stages": {},
+        }
+        manifest_path = run_dir / "manifest.json"
+        self._save(manifest, manifest_path)
+        total_start = time.perf_counter()
+
+        def stage(name, operation):
+            start = time.perf_counter()
+            logger.info("[%s] %s", run_id, name)
+            try:
+                value = operation()
+                manifest["stages"][name] = {"status": "ok"}
+                return value
+            except Exception as exc:
+                manifest["stages"][name] = {
+                    "status": "failed",
+                    "error": str(exc),
+                    "type": type(exc).__name__,
+                }
+                if isinstance(exc, PipelineError):
+                    raise
+                error = (
+                    PipelineFormatError
+                    if isinstance(exc, ValidationError)
+                    else PipelineError
+                )
+                raise error(name, str(exc)) from exc
+            finally:
+                manifest["stages"][name]["seconds"] = time.perf_counter() - start
+                self._save(manifest, manifest_path)
+
+        try:
+
+            def preflight():
+                datetime.strptime(meeting_date, "%d.%m.%Y").replace(tzinfo=UTC)
+                if not meeting_number.strip():
+                    raise ValueError("Meeting number is required")
+                if not Path(audio_path).is_file():
+                    raise FileNotFoundError(audio_path)
+                if self.doc_service is None and not self.config.template_path.is_file():
+                    raise FileNotFoundError(
+                        f"Template missing: {self.config.template_path}; run generate-template"
+                    )
+                digest = hashlib.sha256()
+                with Path(audio_path).open("rb") as stream:
+                    for block in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(block)
+                manifest["audio_sha256"] = digest.hexdigest()
+                if self.refinement_service is None or self.llm_service is None:
+                    from ollama import Client
+
+                    client = Client(
+                        host=self.config.ollama_host,
+                        timeout=self.config.request_timeout,
+                    )
+                    available = {
+                        m["model"].lower(): m["digest"] for m in client.list()["models"]
+                    }
+                    required = []
+                    if self.refinement_service is None:
+                        required.append(self.config.diarization_lm.ollama_model)
+                    if self.llm_service is None:
+                        required.append(self.config.qwen.model_name)
+                    for name in required:
+                        if name.lower() not in available:
+                            raise ValueError(
+                                f"Ollama model missing: {name}; run ollama pull {name}"
+                            )
+                    manifest["ollama_digests"] = {
+                        name: available[name.lower()] for name in required
+                    }
+
+            stage("preflight", preflight)
+            audio = stage(
+                "audio",
+                lambda: AudioInput.model_validate(
+                    (self.audio_preparer or prepare_audio)(
+                        Path(audio_path), run_dir / "audio.wav"
+                    )
+                ),
+            )
+            manifest["audio_duration"] = audio.duration
+            self._save(audio, run_dir / "audio.json")
+
+            def recognize():
+                if self.asr_service is None:
+                    from source.services.asr_service import ASRService
+
+                    self.asr_service = ASRService(self.config.asr)
+                return ASRResult.model_validate(
+                    self.asr_service.transcribe_audio(audio.path)
+                )
+
+            asr = stage("asr", recognize)
+            manifest["asr_revision"] = getattr(
+                self.asr_service, "resolved_revision", None
+            )
+            self._save(asr, run_dir / "asr.json")
+
+            def diarize():
+                if self.diarization_service is None:
+                    self.diarization_service = DiarizationService(
+                        self.config.diarization
+                    )
+                return DiarizationResult.model_validate(
+                    self.diarization_service.diarize(audio)
+                )
+
+            turns = stage("diarization", diarize)
+            self._save(turns, run_dir / "diarization.json")
+            speech = stage(
+                "alignment",
+                lambda: DiarizedSpeech.model_validate(
+                    DiarizationService.align(asr, turns, audio, run_dir / "clips")
+                ),
+            )
+            self._save(speech, run_dir / "speech.json")
+
+            def identify():
+                if self.speaker_service is not None:
+                    return self.speaker_service.identify(speech)
+                from source.database.db_manager import get_db_session, init_db
+                from source.database.speaker_repository import SpeakerRepository
+                from source.services.speaker_identification_service import (
+                    SpeakerIdentificationService,
+                )
+
+                init_db()
+                with get_db_session() as session:
+                    service = SpeakerIdentificationService(
+                        self.config.speaker, SpeakerRepository(session)
+                    )
+                    value = service.identify(speech)
+                    manifest["embedding_revision"] = getattr(
+                        service.encoder, "resolved_revision", None
+                    )
+                    return value
+
+            segments, identities, embeddings = stage("speaker_identification", identify)
+            self._save(
+                [i.model_dump(mode="json") for i in identities],
+                run_dir / "identities.json",
+            )
+            self._save(
+                [e.model_dump(mode="json") for e in embeddings],
+                run_dir / "embeddings.json",
+            )
+            manifest["speaker_counts"] = {
+                "detected": len(identities),
+                "known": sum(i.speaker_id is not None for i in identities),
+                "unknown": sum(i.speaker_id is None for i in identities),
+            }
+            manifest["diarization_revision"] = getattr(
+                self.diarization_service, "resolved_revision", None
+            )
+            transcript = stage(
+                "transcript_validation",
+                lambda: MeetingTranscript(
+                    meeting_id=run_id,
+                    audio_file=str(Path(audio_path).resolve()),
+                    segments=segments,
+                    total_duration=audio.duration,
+                ),
+            )
+            self._save(transcript, run_dir / "transcript_before_refinement.json")
+
+            def refine():
+                if self.refinement_service is None:
+                    from ollama import Client
+
+                    from source.services.diarization_lm_service import (
+                        DiarizationLMService,
+                    )
+
+                    self.refinement_service = DiarizationLMService(
+                        self.config.diarization_lm,
+                        Client(
+                            host=self.config.ollama_host,
+                            timeout=self.config.request_timeout,
+                        ),
+                    )
+                return MeetingTranscript.model_validate(
+                    self.refinement_service.refine(transcript, run_dir)
+                )
+
+            refined = stage("diarization_lm", refine)
+            self._save(refined, run_dir / "transcript.json")
+            (run_dir / "transcript.txt").write_text(
+                "\n".join(
+                    f"[{s.time_str}] {s.speaker_name}: {s.text}"
+                    for s in refined.segments
+                ),
+                encoding="utf-8",
+            )
+
+            def summarize():
+                if self.llm_service is None:
+                    from ollama import Client
+
+                    from source.services.llm_service import LLMService
+
+                    self.llm_service = LLMService(
+                        self.config.qwen,
+                        Client(
+                            host=self.config.ollama_host,
+                            timeout=self.config.request_timeout,
+                        ),
+                    )
+                return ProtocolSummary.model_validate(
+                    self.llm_service.generate_summary(refined, artifact_dir=run_dir)
+                )
+
+            summary = stage("qwen", summarize)
+            self._save(summary, run_dir / "summary.json")
+            protocol = stage(
+                "document_validation",
+                lambda: ProtocolDocument(
                     meeting_date=meeting_date,
                     meeting_number=meeting_number,
-                    **kwargs
-                )
-                results.append(output_path)
-            except Exception as e:
-                logger.error(f"Ошибка обработки {audio_path.name}: {e}")
-                results.append(None)
-        
-        return results
+                    meeting_title=meeting_title,
+                    secretary_name=secretary_name,
+                    location=location,
+                    summary=summary,
+                    transcript=refined,
+                ),
+            )
+            self._save(protocol, run_dir / "protocol.json")
+
+            def document():
+                if self.doc_service is None:
+                    from source.configs.document_config import DocumentConfig
+                    from source.services.document_service import DocumentService
+
+                    service = DocumentService(
+                        DocumentConfig(
+                            template_path=self.config.template_path, output_dir=run_dir
+                        )
+                    )
+                else:
+                    service = self.doc_service
+                return service.generate_protocol(protocol)
+
+            output = stage("docx", document)
+            manifest["output"] = str(output)
+            manifest["status"] = "completed"
+            return output
+        except Exception as exc:
+            manifest["status"] = "failed"
+            manifest["error"] = str(exc)
+            logger.exception("[%s] Pipeline failed", run_id)
+            raise
+        finally:
+            manifest["total_seconds"] = time.perf_counter() - total_start
+            manifest["finished_at"] = datetime.now(UTC).isoformat()
+            self._save(manifest, manifest_path)

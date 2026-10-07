@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 from typing import List, Optional
 from faster_whisper import WhisperModel
+from faster_whisper.utils import download_model
 from source.configs.asr_config import ASRConfig
 from source.models.asr_models import ASRResult, ASRSegment, WordTimestamp
 
@@ -30,8 +31,12 @@ class ASRService:
         logger.info(f"Устройство: {self.config.device}, тип вычислений: {self.config.compute_type}")
         
         try:
+            model_path = self.config.model_size
+            if not Path(model_path).is_dir():
+                model_path = download_model(model_path, revision=self.config.revision)
+            self.resolved_revision = Path(model_path).name
             self.model = WhisperModel(
-                self.config.model_size,
+                model_path,
                 device=self.config.device,
                 compute_type=self.config.compute_type
             )

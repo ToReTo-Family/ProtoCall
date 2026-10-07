@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from source.services.document_service import DocumentService
-from source.services.logging_config import setup_logging
+from source.logging_config import setup_logging
 
 
 def main():
@@ -17,21 +17,25 @@ def main():
     
     logger = __import__('logging').getLogger(__name__)
     
-    template_path = Path("data/templates/protocol_template.docx")
+    import argparse
+    import config
+    parser = argparse.ArgumentParser(description='Подготовить шаблон DOCX')
+    parser.add_argument('--output', type=Path, default=config.DATA_DIR / 'templates/protocol_template.docx')
+    parser.add_argument('--source', type=Path, help='Предоставленный пример протокола предприятия')
+    args = parser.parse_args()
+    template_path = args.output
     template_path.parent.mkdir(parents=True, exist_ok=True)
     
-    doc_service = DocumentService()
-    
     try:
-        doc_service.create_template(template_path)
-        logger.info(f"✅ Шаблон создан: {template_path}")
-        print(f"✅ Шаблон создан: {template_path}")
+        DocumentService.create_template(template_path, args.source)
+        logger.info(f"Шаблон создан: {template_path}")
+        print(f"Шаблон создан: {template_path}")
         print("\nТеперь вы можете отредактировать шаблон в Microsoft Word,")
         print("сохранить форматирование и использовать его для генерации протоколов.")
         
     except Exception as e:
-        logger.error(f"❌ Ошибка создания шаблона: {e}")
-        print(f"❌ Ошибка: {e}")
+        logger.error(f"Ошибка создания шаблона: {e}")
+        print(f"Ошибка: {e}")
         sys.exit(1)
 
 

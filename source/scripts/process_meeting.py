@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from source.services.pipeline_service import PipelineService
-from source.services.logging_config import setup_logging
+from source.logging_config import setup_logging
 
 
 def parse_args():
@@ -72,6 +72,7 @@ def parse_args():
         action='store_true',
         help='Подробный вывод логов'
     )
+    parser.add_argument('--config', type=Path, help='Путь к pipeline.yaml')
     
     return parser.parse_args()
 
@@ -89,7 +90,7 @@ def main():
     # Проверка существования аудиофайла
     audio_path = Path(args.audio)
     if not audio_path.exists():
-        logger.error(f"❌ Аудиофайл не найден: {audio_path}")
+        logger.error(f"Аудиофайл не найден: {audio_path}")
         sys.exit(1)
     
     # Проверка формата даты
@@ -97,14 +98,14 @@ def main():
     try:
         datetime.strptime(args.date, "%d.%m.%Y")
     except ValueError:
-        logger.error("❌ Неверный формат даты. Используйте ДД.ММ.ГГГГ")
+        logger.error("Неверный формат даты. Используйте ДД.ММ.ГГГГ")
         sys.exit(1)
     
     # Запуск пайплайна
-    pipeline = PipelineService()
-    
     try:
-        logger.info(f"🚀 Начинаю обработку: {audio_path.name}")
+        from source.configs.pipeline_config import PipelineConfig
+        pipeline = PipelineService(PipelineConfig.load(args.config))
+        logger.info(f"Начинаю обработку: {audio_path.name}")
         
         output_path = pipeline.process_meeting(
             audio_path=audio_path,
@@ -115,12 +116,12 @@ def main():
             location=args.location
         )
         
-        logger.info(f"✅ Протокол успешно сохранен: {output_path}")
-        print(f"\n✅ Готово! Файл сохранен: {output_path}")
+        logger.info(f"Протокол успешно сохранен: {output_path}")
+        print(f"\nГотово! Файл сохранен: {output_path}")
         
     except Exception as e:
-        logger.error(f"❌ Ошибка обработки: {e}", exc_info=True)
-        print(f"\n❌ Ошибка: {e}")
+        logger.error(f"Ошибка обработки: {e}", exc_info=True)
+        print(f"\nОшибка: {e}")
         sys.exit(1)
 
 

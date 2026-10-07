@@ -25,3 +25,8 @@ wheels/
 
 # Игнорировать папки с большими данными
 data/raw/
+.tooling/
+.pytest_cache/
+.ruff_cache/
+data/processed/meetings/
+data/processed/speaker_embeddings/

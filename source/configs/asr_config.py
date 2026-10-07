@@ -11,6 +11,7 @@ class ASRConfig:
     
     # Параметры модели
     model_size: str = "large-v3"
+    revision: Optional[str] = None
     compute_type: str = "float16"  # float16 для A100
     device: str = "cuda"
     

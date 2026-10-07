@@ -4,6 +4,11 @@ from pathlib import Path
 # Глобальный флаг для предотвращения повторной настройки корневого логгера
 _ROOT_LOGGER_CONFIGURED = False
 
+
+def setup_logging(level: int = logging.INFO) -> None:
+    """CLI logging without modifying LogRecords shared with file handlers."""
+    logging.basicConfig(level=level, format='%(asctime)s | %(levelname)s | %(name)s | %(message)s')
+
 def setup_root_logger(logs_dir: str = "logs") -> None:
     """
     Настраивает корневой логгер ОДИН РАЗ для всего приложения.

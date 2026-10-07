@@ -25,8 +25,5 @@ class DocumentConfig:
         self.output_dir.mkdir(parents=True, exist_ok=True)
         
         # Проверка существования шаблона
-        if not self.template_path.exists():
-            raise FileNotFoundError(
-                f"Шаблон документа не найден: {self.template_path}. "
-                f"Создайте шаблон или укажите правильный путь."
-            )
+        # Existence is checked at pipeline preflight/render time so a template
+        # can be generated before the first processing run.

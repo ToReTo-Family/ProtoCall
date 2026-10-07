@@ -18,9 +18,14 @@ dependencies = [
     "python-docx>=1.1.0",
     "pydantic-settings>=2.0.0",
     "librosa>=0.10.0",
+    "ollama>=0.6.3",
 ]
 
 [project.scripts]
+process-meeting = "source.scripts.process_meeting:main"
+generate-template = "source.scripts.generate_template:main"
+evaluate-meeting = "source.scripts.evaluate_meeting:main"
+calibrate-speakers = "source.scripts.calibrate_speakers:main"
 # Управление спикерами
 add-speaker = "source.scripts.add_speaker:main"
 delete-speaker = "source.scripts.delete_speaker:main"
@@ -37,11 +42,30 @@ db-tools = "source.scripts.db_tools:main"
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[project.optional-dependencies]
+ml = [
+    "pyannote.audio>=4.0.0",
+    "sentence-transformers>=6.1.0",
+    "transformers>=5.19.0",
+    "diarizationlm==0.1.5",
+]
+
+# Inference uses only the pinned speaker-transfer utilities, whose imports are
+# numpy/numba/scipy/tqdm. Upstream also lists training dependencies, including
+# tensorflow-text without Windows/cp314 wheels. Verified by the TPST test.
+[[tool.uv.dependency-metadata]]
+name = "diarizationlm"
+version = "0.1.5"
+requires-dist = ["numpy", "numba", "scipy", "tqdm"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["source"]
 
-[tool.uv]
-dev-dependencies = [
+[tool.hatch.build.targets.wheel.force-include]
+"config.py" = "config.py"
+
+[dependency-groups]
+dev = [
     "pytest>=8.0.0",
     "pytest-cov>=5.0.0",
     "ruff>=0.3.0",

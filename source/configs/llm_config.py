@@ -10,7 +10,7 @@ class LLMConfig:
     
     # Параметры подключения к Ollama
     ollama_host: str = "http://localhost:11434"
-    model_name: str = "qwen2.5:7b"
+    model_name: str = "qwen3.5:9b"
     
     # Параметры генерации
     temperature: float = 0.3
