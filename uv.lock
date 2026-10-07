@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11, <3.15"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -15,8 +15,6 @@ resolution-markers = [
     "python_full_version < '3.12' and sys_platform == 'emscripten'",
     "python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
-
-[manifest]
 
 [[manifest.dependency-metadata]]
 name = "diarizationlm"
@@ -939,16 +937,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/10/f0/712739d4b91a50d20
 wheels = [
     { url = "https://files.pythonhosted.org/packages/62/a0/c07f99699ad677d079d28609d6d6f9f4b50e2c2130af0119f2fc12edef6a/diarizationlm-0.1.5-py3-none-any.whl", hash = "sha256:044f02fce92aed86380d58229231d24c9118b63f5b190dd6c13742eb34cabc40", size = 24845, upload-time = "2025-03-31T13:26:46.812Z" },
 ]
-
-[[package]]
-name = "docx"
-version = "0.2.4"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "lxml" },
-    { name = "pillow" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/4a/8e/5a01644697b03016de339ef444cfff28367f92984dc74eddaab1ed60eada/docx-0.2.4.tar.gz", hash = "sha256:9d7595eac6e86cda0b7136a2995318d039c1f3eaa368a3300805abbbe5dc8877", size = 54925, upload-time = "2014-02-06T10:02:49.394Z" }
 
 [[package]]
 name = "docxtpl"
@@ -2972,7 +2960,6 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "diarizationlm" },
-    { name = "docx" },
     { name = "docxtpl" },
     { name = "faster-whisper" },
     { name = "huggingface-hub" },
@@ -3014,7 +3001,6 @@ dev = [
 requires-dist = [
     { name = "diarizationlm", specifier = ">=0.1.5" },
     { name = "diarizationlm", marker = "extra == 'ml'", specifier = "==0.1.5" },
-    { name = "docx", specifier = ">=0.2.4" },
     { name = "docxtpl", specifier = ">=0.16.0" },
     { name = "faster-whisper", specifier = ">=1.0.0" },
     { name = "huggingface-hub", specifier = ">=1.33.0" },

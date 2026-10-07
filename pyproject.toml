@@ -19,7 +19,6 @@ dependencies = [
     "pydantic-settings>=2.0.0",
     "librosa>=0.10.0",
     "ollama>=0.6.3",
-    "docx>=0.2.4",
     "sentence-transformers>=6.1.0",
     "diarizationlm>=0.1.5",
     "pyannote-audio>=4.0.7",
@@ -28,6 +27,9 @@ dependencies = [
 ]
 
 [project.scripts]
+prepare-models = "source.scripts.prepare_models:main"
+diagnose-server = "source.scripts.diagnose_server:main"
+pipeline-stage = "source.scripts.pipeline_stage:main"
 process-meeting = "source.scripts.process_meeting:main"
 generate-template = "source.scripts.generate_template:main"
 evaluate-meeting = "source.scripts.evaluate_meeting:main"

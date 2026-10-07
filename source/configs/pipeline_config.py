@@ -1,9 +1,11 @@
 """Validated, serializable settings for the local ML pipeline."""
 
+import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 import config as paths
 
@@ -55,9 +57,10 @@ class SpeakerSettings(Settings):
 
 
 class DiarizationLMSettings(Settings):
-    # The community URL in the task is unavailable; the author's checkpoint is used.
     model_id: str = "google/DiarizationLM-Gemma-4-E4B-v1"
-    ollama_model: str = "hf.co/google/DiarizationLM-Gemma-4-E4B-v1:Q4_0"
+    ollama_model: str = "hf.co/mradermacher/DiarizationLM-Gemma-4-E4B-v1-GGUF:Q4_K_M"
+    enabled: bool = True
+    keep_alive: str | int = "5m"
     chunk_chars: int = Field(default=4000, ge=100, le=4000)
     max_tokens: int = Field(default=4096, ge=1)
     num_ctx: int = Field(default=8192, ge=4096)
@@ -65,6 +68,7 @@ class DiarizationLMSettings(Settings):
 
 class QwenSettings(Settings):
     model_name: str = "qwen3.5:9b"
+    keep_alive: str | int = "5m"
     chunk_chars: int = Field(default=16000, ge=100)
     overlap_chars: int = Field(default=1000, ge=0)
     temperature: float = Field(default=0, ge=0)
@@ -83,10 +87,30 @@ class PipelineConfig(Settings):
     output_dir: Path = paths.PROCESSED_DIR / "meetings"
     template_path: Path = paths.DATA_DIR / "templates" / "protocol_template.docx"
 
+    release_python_models: bool = True
+
+    @field_validator("ollama_host")
+    @classmethod
+    def validate_host(cls, value):
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError(
+                "ollama_host must be an HTTP(S) URL, e.g. http://localhost:11434"
+            )
+        if parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError(
+                "ollama_host must not contain credentials, query or fragment"
+            )
+        _ = parsed.port
+        return value.rstrip("/")
+
     @classmethod
     def load(cls, path: Path | None = None):
         path = path or paths.PROJECT_ROOT / "pipeline.yaml"
-        result = cls.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+        values = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if os.environ.get("PROTOCALL_OLLAMA_HOST"):
+            values["ollama_host"] = os.environ["PROTOCALL_OLLAMA_HOST"]
+        result = cls.model_validate(values)
         # Paths in configuration are relative to its location, independent of cwd.
         for obj, attr in [
             (result, "output_dir"),

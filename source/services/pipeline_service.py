@@ -1,5 +1,6 @@
 """Audio → ASR → acoustic diarization → identity → DiarizationLM → Qwen → DOCX."""
 
+import gc
 import hashlib
 import json
 import logging
@@ -39,6 +40,12 @@ class PipelineService:
         audio_preparer=None,
     ):
         self.config = config or PipelineConfig.load()
+        self._owned_refinement = refinement_service is None
+        self._owned_llm = llm_service is None
+        self._owned_python_services = {
+            "asr_service": asr_service is None,
+            "diarization_service": diarization_service is None,
+        }
         self.asr_service = asr_service
         self.diarization_service = diarization_service
         self.speaker_service = speaker_service
@@ -46,6 +53,15 @@ class PipelineService:
         self.llm_service = llm_service
         self.doc_service = doc_service
         self.audio_preparer = audio_preparer
+
+    def _release_python_service(self, name):
+        if self.config.release_python_models and self._owned_python_services[name]:
+            setattr(self, name, None)
+            gc.collect()
+            import torch
+
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
 
     @staticmethod
     def _save(value, path):
@@ -143,29 +159,26 @@ class PipelineService:
                     for block in iter(lambda: stream.read(1024 * 1024), b""):
                         digest.update(block)
                 manifest["audio_sha256"] = digest.hexdigest()
-                if self.refinement_service is None or self.llm_service is None:
-                    from ollama import Client
-
-                    client = Client(
-                        host=self.config.ollama_host,
-                        timeout=self.config.request_timeout,
+                if (
+                    self.config.diarization_lm.enabled
+                    and self.refinement_service is None
+                ) or self.llm_service is None:
+                    from source.services.ollama_runtime import (
+                        check_models,
+                        create_client,
                     )
-                    available = {
-                        m["model"].lower(): m["digest"] for m in client.list()["models"]
-                    }
+
                     required = []
-                    if self.refinement_service is None:
+                    if (
+                        self.config.diarization_lm.enabled
+                        and self.refinement_service is None
+                    ):
                         required.append(self.config.diarization_lm.ollama_model)
                     if self.llm_service is None:
                         required.append(self.config.qwen.model_name)
-                    for name in required:
-                        if name.lower() not in available:
-                            raise ValueError(
-                                f"Ollama model missing: {name}; run ollama pull {name}"
-                            )
-                    manifest["ollama_digests"] = {
-                        name: available[name.lower()] for name in required
-                    }
+                    manifest["ollama_digests"] = check_models(
+                        create_client(self.config), required
+                    )
 
             stage("preflight", preflight)
             audio = stage(
@@ -193,6 +206,7 @@ class PipelineService:
                 self.asr_service, "resolved_revision", None
             )
             self._save(asr, run_dir / "asr.json")
+            self._release_python_service("asr_service")
 
             def diarize():
                 if self.diarization_service is None:
@@ -205,6 +219,10 @@ class PipelineService:
 
             turns = stage("diarization", diarize)
             self._save(turns, run_dir / "diarization.json")
+            manifest["diarization_revision"] = getattr(
+                self.diarization_service, "resolved_revision", None
+            )
+            self._release_python_service("diarization_service")
             speech = stage(
                 "alignment",
                 lambda: DiarizedSpeech.model_validate(
@@ -247,9 +265,12 @@ class PipelineService:
                 "known": sum(i.speaker_id is not None for i in identities),
                 "unknown": sum(i.speaker_id is None for i in identities),
             }
-            manifest["diarization_revision"] = getattr(
-                self.diarization_service, "resolved_revision", None
-            )
+            gc.collect()
+            if self.config.release_python_models:
+                import torch
+
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
             transcript = stage(
                 "transcript_validation",
                 lambda: MeetingTranscript(
@@ -262,6 +283,8 @@ class PipelineService:
             self._save(transcript, run_dir / "transcript_before_refinement.json")
 
             def refine():
+                if not self.config.diarization_lm.enabled:
+                    return transcript
                 if self.refinement_service is None:
                     from ollama import Client
 
@@ -280,7 +303,19 @@ class PipelineService:
                     self.refinement_service.refine(transcript, run_dir)
                 )
 
-            refined = stage("diarization_lm", refine)
+            owned_refinement = self._owned_refinement
+            try:
+                refined = stage("diarization_lm", refine)
+            finally:
+                if owned_refinement and self.refinement_service is not None:
+                    from source.services.ollama_runtime import unload_model
+
+                    unload_model(
+                        self.refinement_service.client,
+                        self.config.diarization_lm.ollama_model,
+                    )
+            if not self.config.diarization_lm.enabled:
+                manifest["stages"]["diarization_lm"]["status"] = "skipped"
             self._save(refined, run_dir / "transcript.json")
             (run_dir / "transcript.txt").write_text(
                 "\n".join(
@@ -307,7 +342,13 @@ class PipelineService:
                     self.llm_service.generate_summary(refined, artifact_dir=run_dir)
                 )
 
-            summary = stage("qwen", summarize)
+            try:
+                summary = stage("qwen", summarize)
+            finally:
+                if self._owned_llm and self.llm_service is not None:
+                    from source.services.ollama_runtime import unload_model
+
+                    unload_model(self.llm_service.client, self.config.qwen.model_name)
             self._save(summary, run_dir / "summary.json")
             protocol = stage(
                 "document_validation",

@@ -40,7 +40,7 @@ class LLMService:
             ],
             format=ProtocolSummary.model_json_schema(),
             think=False,
-            keep_alive=0,
+            keep_alive=self.config.keep_alive,
             options={
                 "temperature": self.config.temperature,
                 "num_predict": self.config.max_tokens,

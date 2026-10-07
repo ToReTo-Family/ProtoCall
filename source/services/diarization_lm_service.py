@@ -130,7 +130,7 @@ class DiarizationLMService:
                 prompt=request.prompt,
                 raw=True,
                 stream=False,
-                keep_alive=0,
+                keep_alive=self.config.keep_alive,
                 options={
                     "temperature": 0,
                     "num_predict": self.config.max_tokens,

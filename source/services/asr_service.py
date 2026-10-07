@@ -127,7 +127,10 @@ class ASRService:
             Путь к сохраненному файлу.
         """
         if output_path is None:
-            output_path = self.config.output_dir / f"{Path(result.audio_file).stem}_asr.json"
+            import config as paths
+
+            output_dir = getattr(self.config, "output_dir", paths.PROCESSED_DIR / "asr_results")
+            output_path = output_dir / f"{Path(result.audio_file).stem}_asr.json"
         
         result.save_to_json(output_path)
         logger.info(f"Результат сохранен: {output_path}")

@@ -14,10 +14,14 @@ diarization:
   device: cuda
 diarization_lm:
   model_id: google/DiarizationLM-Gemma-4-E4B-v1
-  ollama_model: hf.co/google/DiarizationLM-Gemma-4-E4B-v1:Q4_0
+  ollama_model: hf.co/mradermacher/DiarizationLM-Gemma-4-E4B-v1-GGUF:Q4_K_M
+  enabled: true
+  keep_alive: 5m
 qwen:
   model_name: qwen3.5:9b
-ollama_host: http://localhost11434:
+  keep_alive: 5m
+ollama_host: http://localhost:11434
+release_python_models: true
 request_timeout: 600
 output_dir: data/processed/meetings
 template_path: data/templates/protocol_template.docx

@@ -1,5 +1,8 @@
 # AI-Протоколист
 
+**Руководство по серверу, моделям, всем модулям, CLI и калибровке:**
+[docs/SERVER_GUIDE.md](docs/SERVER_GUIDE.md).
+
 Локальный ML-пайплайн: аудио → faster-whisper VAD/ASR → акустическая
 диаризация pyannote → аудиоэмбеддинги EmbeddingGemma-2 → идентификация
 через существующую БД → DiarizationLM → Qwen3.5:9B → DOCX.
@@ -10,7 +13,7 @@ Backend и frontend не входят в этот этап.
 ```powershell
 uv sync --extra ml --group dev
 ollama pull qwen3.5:9b
-ollama pull hf.co/google/DiarizationLM-Gemma-4-E4B-v1:Q4_0
+ollama pull hf.co/mradermacher/DiarizationLM-Gemma-4-E4B-v1-GGUF:Q4_K_M
 ```
 
 Ollama должен работать на адресе из `pipeline.yaml`. Для
@@ -19,8 +22,8 @@ Ollama должен работать на адресе из `pipeline.yaml`. Д�
 Whisper, pyannote и EmbeddingGemma загружают веса при первом запуске;
 последующие запуски используют локальный Hugging Face cache.
 
-Настройки по умолчанию рассчитаны на CPU. Для GPU измените `device` в `asr`,
-`diarization`, `speaker` на `cuda`, а `asr.compute_type` — на `float16`.
+В текущем YAML выбраны CUDA и ASR float16. Для CPU измените `device`
+в `asr`, `diarization`, `speaker` на `cpu`, а `asr.compute_type` — на `int8`.
 EmbeddingGemma автоматически использует bfloat16 на поддерживаемой CUDA,
 иначе float32: float16 для неё не используется.
 
@@ -56,6 +59,15 @@ TensorFlow/Text не имеет wheel для текущего Windows/Python 3.1
 установки используйте указанную команду `uv sync`; обычный `pip install .[ml]`
 эту настройку uv не применяет. Официальный код speaker transfer не изменён и
 проверяется отдельным тестом. При обновлении diarizationlm перепроверьте imports.
+
+Перед первой записью выполните `uv run diagnose-server --config pipeline.yaml`,
+`uv run prepare-models --config pipeline.yaml`, затем
+`uv run diagnose-server --config pipeline.yaml --probe`.
+Для отдельного сервера задайте `PROTOCALL_OLLAMA_HOST`.
+Unsloth GGUF в Ollama кодирует текст, а не голоса и в приложении не используется.
+Для аудио используется `google/embeddinggemma-2` через SentenceTransformers
+в Python; настройки и ограничения описаны в руководстве. Для сравнения качества русской
+диаризации можно выключить `diarization_lm.enabled`.
 
 ## Конфигурация и контракты
 
@@ -94,8 +106,8 @@ CRUD и схема БД не заменяются. Косинус сравнив
 
 ## Формат DiarizationLM
 
-Ссылка `diarizers-community/DiarizationLM-Gemma-4-E4B-v1` из задания недоступна.
-Используется авторский checkpoint
+В Ollama используется скачанная вами GGUF-квантизация
+`hf.co/mradermacher/DiarizationLM-Gemma-4-E4B-v1-GGUF:Q4_K_M` исходной модели
 [google/DiarizationLM-Gemma-4-E4B-v1](https://huggingface.co/google/DiarizationLM-Gemma-4-E4B-v1).
 Адаптер следует разделу Usage model card:
 
