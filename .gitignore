@@ -7,7 +7,7 @@ wheels/
 *.egg-info
 *.data
 *.vscode
-
+*.lock
 # Virtual environments
 .venv
 
