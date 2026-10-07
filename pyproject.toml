@@ -23,6 +23,8 @@ dependencies = [
     "sentence-transformers>=6.1.0",
     "diarizationlm>=0.1.5",
     "pyannote-audio>=4.0.7",
+    "python-dotenv>=1.2.4",
+    "huggingface-hub>=1.33.0",
 ]
 
 [project.scripts]

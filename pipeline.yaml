@@ -1,24 +1,23 @@
-# 0.75 is an uncalibrated starting point. Use calibrate-speakers with company data.
 speaker:
   model_id: google/embeddinggemma-2
-  speaker_similarity_threshold: 0.75
-  device: cpu
+  speaker_similarity_threshold: 0.75 # Просто взятый порог, требует настройки
+  device: cuda
   chunk_seconds: 30
   cache_dir: data/processed/speaker_embeddings
 asr:
   model_size: large-v3
-  device: cpu
-  compute_type: int8
+  device: cuda
+  compute_type: float16
   language: ru
 diarization:
   model_id: pyannote/speaker-diarization-community-1
-  device: cpu
+  device: cuda
 diarization_lm:
   model_id: google/DiarizationLM-Gemma-4-E4B-v1
   ollama_model: hf.co/google/DiarizationLM-Gemma-4-E4B-v1:Q4_0
 qwen:
   model_name: qwen3.5:9b
-ollama_host: http://localhost:11434
+ollama_host: http://localhost11434:
 request_timeout: 600
 output_dir: data/processed/meetings
 template_path: data/templates/protocol_template.docx

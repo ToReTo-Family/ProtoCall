@@ -8,8 +8,11 @@ wheels/
 *.data
 *.vscode
 *.lock
+*.cache
+
 # Virtual environments
 .venv
+.env
 
 # Игнорировать аудиофайлы везде в проекте
 *.wav
