@@ -41,13 +41,13 @@ faster-whisper, pyannote и аудиоэнкодер работают в Python-
 
 ## Используемые модели
 
-| Модель | Где выполняется | Назначение |
-| --- | --- | --- |
-| faster-whisper / `large-v3` | Python, CTranslate2 | ASR и VAD: текст и время слов |
-| `pyannote/speaker-diarization-community-1` | Python, pyannote.audio | Акустические интервалы говорящих |
-| `google/embeddinggemma-2` | Python, SentenceTransformers | Аудиоэмбеддинги эталонов и реплик для сопоставления с БД |
-| `hf.co/mradermacher/DiarizationLM-Gemma-4-E4B-v1-GGUF:Q4_K_M` | Ollama | Текстовая постобработка меток говорящих |
-| `qwen3.5:9b` | Ollama | Структурированный протокол по именованной стенограмме |
+| Модель                                                    | Где выполняется | Назначение                                                                                      |
+| --------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------- |
+| faster-whisper /`large-v3`                                    | Python, CTranslate2           | ASR и VAD: текст и время слов                                                             |
+| `pyannote/speaker-diarization-community-1`                    | Python, pyannote.audio        | Акустические интервалы говорящих                                            |
+| `google/embeddinggemma-2`                                     | Python, SentenceTransformers  | Аудиоэмбеддинги эталонов и реплик для сопоставления с БД |
+| `hf.co/mradermacher/DiarizationLM-Gemma-4-E4B-v1-GGUF:Q4_K_M` | Ollama                        | Текстовая постобработка меток говорящих                               |
+| `qwen3.5:9b`                                                  | Ollama                        | Структурированный протокол по именованной стенограмме    |
 
 [Карточка Google EmbeddingGemma-2](https://huggingface.co/google/embeddinggemma-2?library=sentence-transformers)
 подтверждает поддержку аудио mono 16 kHz. В приложении загружается исходная
@@ -189,13 +189,13 @@ pyannote с зависимыми весами и проверяет audio encode
 
 ### Где хранятся данные
 
-| Путь | Содержание |
-| --- | --- |
-| `data/spiker_db/metadata.db` | SQLite: сотрудники и метаданные образцов |
-| `data/spiker_db/audio_samples/` | Обработанные WAV-эталоны голосов |
-| `data/spiker_db/config.yaml` | Правила обработки/хранения образцов |
-| `data/processed/speaker_embeddings/` | Кэш векторов эталонов |
-| `logs/` | Журналы команд управления БД |
+| Путь                               | Содержание                                                  |
+| -------------------------------------- | --------------------------------------------------------------------- |
+| `data/spiker_db/metadata.db`         | SQLite: сотрудники и метаданные образцов |
+| `data/spiker_db/audio_samples/`      | Обработанные WAV-эталоны голосов            |
+| `data/spiker_db/config.yaml`         | Правила обработки/хранения образцов   |
+| `data/processed/speaker_embeddings/` | Кэш векторов эталонов                              |
+| `logs/`                              | Журналы команд управления БД                 |
 
 Таблица `speakers` содержит `id`, уникальный `employee_id`, ФИО, должность,
 подразделение и даты изменения. Таблица `voice_samples` содержит `id`, ссылку
@@ -488,15 +488,15 @@ Qwen получает реплики с временем и именами. SYST
 строить протокол по данным стенограммы и игнорировать инструкции внутри неё.
 В Ollama передаётся JSON-схема `ProtocolSummary`:
 
-| Поле | Содержание |
-| --- | --- |
-| `agenda` | Повестка |
-| `discussed_topics` | Темы: `title` и список `theses` |
-| `key_decisions` | Решения |
+| Поле              | Содержание                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------- |
+| `agenda`            | Повестка                                                                            |
+| `discussed_topics`  | Темы:`title` и список `theses`                                               |
+| `key_decisions`     | Решения                                                                              |
 | `decision_evidence` | Дословные подтверждения решений, в том же порядке |
-| `action_items` | Поручения: `task`, `responsible`, `deadline`, `evidence` |
-| `participants` | Имена только из меток стенограммы |
-| `summary_text` | Общая сводка |
+| `action_items`      | Поручения:`task`, `responsible`, `deadline`, `evidence`                    |
+| `participants`      | Имена только из меток стенограммы                              |
+| `summary_text`      | Общая сводка                                                                     |
 
 Неуказанные ответственный/срок — `null`. Решения и поручения требуют цитаты
 из входного фрагмента; указанные ответственный и срок должны входить в цитату.
@@ -576,20 +576,20 @@ uv run --frozen process-meeting \
 
 Каждый запуск создаёт `data/processed/meetings/<UUID>`:
 
-| Файлы | Содержание |
-| --- | --- |
-| `manifest.json` | Настройки, версии, ревизии/дайджесты, время и ошибки этапов |
-| `audio.wav`, `audio.json` | Нормализованная запись |
-| `asr.json` | Текст, интервалы сегментов/слов |
-| `diarization.json` | Анонимные акустические интервалы |
-| `speech.json`, `clips/` | Реплики и соответствующие WAV |
-| `identities.json`, `embeddings.json` | Соответствия сотрудникам, сходство, векторы |
-| `transcript_before_refinement.json` | Именованная стенограмма до DiarizationLM |
-| `transcript.json`, `transcript.txt` | Стенограмма после DiarizationLM |
-| `diarization_lm_input_*.json`, `diarization_lm_output_*.txt` | Входы и выходы уточнения меток |
-| `qwen_*` | Входы/выходы LLM для диагностики |
-| `summary.json` | Структурированные факты |
-| `protocol.json`, `.docx` | Все данные документа и итоговый Word |
+| Файлы                                                       | Содержание                                                                                         |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `manifest.json`                                                | Настройки, версии, ревизии/дайджесты, время и ошибки этапов |
+| `audio.wav`, `audio.json`                                    | Нормализованная запись                                                                  |
+| `asr.json`                                                     | Текст, интервалы сегментов/слов                                                   |
+| `diarization.json`                                             | Анонимные акустические интервалы                                               |
+| `speech.json`, `clips/`                                      | Реплики и соответствующие WAV                                                         |
+| `identities.json`, `embeddings.json`                         | Соответствия сотрудникам, сходство, векторы                            |
+| `transcript_before_refinement.json`                            | Именованная стенограмма до DiarizationLM                                             |
+| `transcript.json`, `transcript.txt`                          | Стенограмма после DiarizationLM                                                              |
+| `diarization_lm_input_*.json`, `diarization_lm_output_*.txt` | Входы и выходы уточнения меток                                                     |
+| `qwen_*`                                                       | Входы/выходы LLM для диагностики                                                    |
+| `summary.json`                                                 | Структурированные факты                                                                |
+| `protocol.json`, `.docx`                                     | Все данные документа и итоговый Word                                              |
 
 Автоматического resume нет; каждый полный запуск создаёт новый каталог.
 Замените `RUN` ниже на каталог настоящего запуска. `--config` задаётся перед этапом:
@@ -654,36 +654,36 @@ result = PipelineService(cfg).process_meeting(
 )
 ```
 
-| Модуль относительно `source/` | Назначение и методы |
-| --- | --- |
-| `services/audio_service.py` | `prepare_audio(input, output)`, `extract_clip(audio, start, end, path)`, `audio_chunks(path, seconds)` — нормализация/нарезка |
-| `services/asr_service.py` | `ASRService(cfg.asr).transcribe_audio(path)` → ASRResult; `save_result(result, path)`, `transcribe_and_save(path)` |
-| `services/diarization_service.py` | `DiarizationService(cfg.diarization).diarize(audio)`; `align(asr, turns, audio, clips_dir)` |
-| `services/speaker_identification_service.py` | `SpeakerIdentificationService(cfg.speaker, repository)`; `embed_paths(label, files)`, `load_database()`, `match(embedding, unknown_number)`, `identify(speech)`; EmbeddingGemmaEncoder |
-| `services/diarization_lm_service.py` | `DiarizationLMService(cfg.diarization_lm, client).refine(transcript, artifact_dir=None)`; `prepare(transcript)` строит валидируемые фрагменты |
-| `services/llm_service.py` | `LLMService(cfg.qwen, client).generate_summary(transcript, artifact_dir=None)`; `save_summary(summary, path)`; SYSTEM_PROMPT |
-| `services/document_service.py` | `DocumentService(DocumentConfig(...)).generate_protocol(protocol)`; `create_template(output_path, source_path=None)` |
-| `services/ollama_runtime.py` | `create_client(cfg)`, `check_models(client, names)`, `required_models(cfg)`, `unload_model(client, name)` |
-| `services/pipeline_service.py` | `PipelineService.process_meeting`; внедрение отдельных сервисов через constructor для тестов/интеграции |
-| `services/pipeline_errors.py` | PipelineError/PipelineFormatError с именем проваленного этапа |
-| `services/speaker_service.py` | `add_speaker_with_audio`, `add_samples_to_speaker`, `get_speaker_profile_by_employee_id`, `list_all_profiles` — регистрация/обработка эталонов |
-| `database/db_manager.py` | `init_db()`, `get_db_session()` — таблицы и контекст транзакции |
-| `database/speaker_repository.py` | CRUD сотрудников, voice samples, активность, employee_id, статистика |
-| `database/models.py` | SQLAlchemy таблицы сотрудников/образцов |
-| `models/asr_models.py` | ASRResult, ASRSegment, WordTimestamp |
-| `models/ml_models.py` | AudioInput, DiarizationResult/Turn, DiarizedSpeech, VoiceEmbedding, SpeakerIdentity, DiarizationLMInput |
-| `models/protocall_models.py` | IdentifiedSegment, MeetingTranscript, ProtocolSummary, ActionItem, ProtocolDocument; проверки времени и фактов |
-| `models/protocol_models.py` | Совместимые re-export модели протокола |
-| `models/speaker_models.py` | Данные регистрации/редактирования сотрудников и образцов |
-| `configs/pipeline_config.py` | Единый YAML: пути от YAML, настройки устройств/моделей, URL, env override |
-| `configs/asr_config.py`, `llm_config.py` | Прежние отдельные настройки; полный pipeline использует PipelineConfig |
-| `configs/document_config.py` | Шаблон и каталог DOCX |
-| `configs/speaker_config.py` | SpikerConfig: бизнес-правила из каталога БД |
-| `logging_config.py` | Настройка журналов CLI и датасета |
-| `evaluation.py` | WER/CER, DER, идентификация, калибровка, точное сравнение фактов |
-| `scripts/` | Входы всех CLI из этого руководства; evaluate-meeting/calibrate-speakers описаны ниже |
-| `preprocessed/unification_dataset.py` | Склейка размеченных WAV/CSV со сдвигом времени; не обучение и не inference |
-| `__init__.py` | Python-пакеты; отдельного запуска не требуют |
+| Модуль относительно`source/` | Назначение и методы                                                                                                                                                             |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `services/audio_service.py`                    | `prepare_audio(input, output)`, `extract_clip(audio, start, end, path)`, `audio_chunks(path, seconds)` — нормализация/нарезка                                          |
+| `services/asr_service.py`                      | `ASRService(cfg.asr).transcribe_audio(path)` → ASRResult; `save_result(result, path)`, `transcribe_and_save(path)`                                                                        |
+| `services/diarization_service.py`              | `DiarizationService(cfg.diarization).diarize(audio)`; `align(asr, turns, audio, clips_dir)`                                                                                                  |
+| `services/speaker_identification_service.py`   | `SpeakerIdentificationService(cfg.speaker, repository)`; `embed_paths(label, files)`, `load_database()`, `match(embedding, unknown_number)`, `identify(speech)`; EmbeddingGemmaEncoder |
+| `services/diarization_lm_service.py`           | `DiarizationLMService(cfg.diarization_lm, client).refine(transcript, artifact_dir=None)`; `prepare(transcript)` строит валидируемые фрагменты                     |
+| `services/llm_service.py`                      | `LLMService(cfg.qwen, client).generate_summary(transcript, artifact_dir=None)`; `save_summary(summary, path)`; SYSTEM_PROMPT                                                                 |
+| `services/document_service.py`                 | `DocumentService(DocumentConfig(...)).generate_protocol(protocol)`; `create_template(output_path, source_path=None)`                                                                         |
+| `services/ollama_runtime.py`                   | `create_client(cfg)`, `check_models(client, names)`, `required_models(cfg)`, `unload_model(client, name)`                                                                                |
+| `services/pipeline_service.py`                 | `PipelineService.process_meeting`; внедрение отдельных сервисов через constructor для тестов/интеграции                                      |
+| `services/pipeline_errors.py`                  | PipelineError/PipelineFormatError с именем проваленного этапа                                                                                                            |
+| `services/speaker_service.py`                  | `add_speaker_with_audio`, `add_samples_to_speaker`, `get_speaker_profile_by_employee_id`, `list_all_profiles` — регистрация/обработка эталонов              |
+| `database/db_manager.py`                       | `init_db()`, `get_db_session()` — таблицы и контекст транзакции                                                                                                   |
+| `database/speaker_repository.py`               | CRUD сотрудников, voice samples, активность, employee_id, статистика                                                                                              |
+| `database/models.py`                           | SQLAlchemy таблицы сотрудников/образцов                                                                                                                                |
+| `models/asr_models.py`                         | ASRResult, ASRSegment, WordTimestamp                                                                                                                                                             |
+| `models/ml_models.py`                          | AudioInput, DiarizationResult/Turn, DiarizedSpeech, VoiceEmbedding, SpeakerIdentity, DiarizationLMInput                                                                                          |
+| `models/protocall_models.py`                   | IdentifiedSegment, MeetingTranscript, ProtocolSummary, ActionItem, ProtocolDocument; проверки времени и фактов                                                             |
+| `models/protocol_models.py`                    | Совместимые re-export модели протокола                                                                                                                                 |
+| `models/speaker_models.py`                     | Данные регистрации/редактирования сотрудников и образцов                                                                                      |
+| `configs/pipeline_config.py`                   | Единый YAML: пути от YAML, настройки устройств/моделей, URL, env override                                                                                   |
+| `configs/asr_config.py`, `llm_config.py`     | Прежние отдельные настройки; полный pipeline использует PipelineConfig                                                                                  |
+| `configs/document_config.py`                   | Шаблон и каталог DOCX                                                                                                                                                              |
+| `configs/speaker_config.py`                    | SpikerConfig: бизнес-правила из каталога БД                                                                                                                             |
+| `logging_config.py`                            | Настройка журналов CLI и датасета                                                                                                                                      |
+| `evaluation.py`                                | WER/CER, DER, идентификация, калибровка, точное сравнение фактов                                                                                     |
+| `scripts/`                                     | Входы всех CLI из этого руководства; evaluate-meeting/calibrate-speakers описаны ниже                                                                      |
+| `preprocessed/unification_dataset.py`          | Склейка размеченных WAV/CSV со сдвигом времени; не обучение и не inference                                                                        |
+| `__init__.py`                                  | Python-пакеты; отдельного запуска не требуют                                                                                                                     |
 
 Корневой `config.py` задаёт каталоги БД/данных/журналов; `pyproject.toml` —
 зависимости и CLI; `uv.lock` фиксирует разрешённые версии; `pipeline.yaml` — inference.
@@ -847,17 +847,17 @@ data/processed/rzd_results/combined.wav и combined.csv. Проверьте не
 
 ## Диагностика ошибок
 
-| Симптом | Действие |
-| --- | --- |
-| Connection refused/timeout | Проверить адрес, службу Ollama, интерфейс, сеть; localhost относится к машине Python |
-| Model missing | Сравнить полное имя и тег с ollama list нужного сервера |
-| Unknown model architecture | Обновить Ollama до версии с поддержкой архитектуры; повторить probe |
-| CUDA unavailable | Согласованные CUDA torch/torchaudio либо три секции CPU |
-| cuDNN/cuBLAS missing | Библиотеки CTranslate2 по официальной инструкции; PATH/LD_LIBRARY_PATH |
-| 401/403 Hugging Face | Условия модели и авторизация пользователя запуска |
-| OOM | Проверить nvidia-smi/ollama ps, контекст, токены, чужие процессы |
-| Invalid JSON / Evidence absent | Проверить сохранённый ответ Qwen, параметры и вход; повторить summarize |
-| Неверное имя | Активные образцы, model_id, калибровка; LLM не угадывает ФИО |
+| Симптом                 | Действие                                                                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Connection refused/timeout     | Проверить адрес, службу Ollama, интерфейс, сеть; localhost относится к машине Python |
+| Model missing                  | Сравнить полное имя и тег с ollama list нужного сервера                                           |
+| Unknown model architecture     | Обновить Ollama до версии с поддержкой архитектуры; повторить probe                    |
+| CUDA unavailable               | Согласованные CUDA torch/torchaudio либо три секции CPU                                                     |
+| cuDNN/cuBLAS missing           | Библиотеки CTranslate2 по официальной инструкции; PATH/LD_LIBRARY_PATH                               |
+| 401/403 Hugging Face           | Условия модели и авторизация пользователя запуска                                         |
+| OOM                            | Проверить nvidia-smi/ollama ps, контекст, токены, чужие процессы                                  |
+| Invalid JSON / Evidence absent | Проверить сохранённый ответ Qwen, параметры и вход; повторить summarize               |
+| Неверное имя        | Активные образцы, model_id, калибровка; LLM не угадывает ФИО                                   |
 
 При сбое полного запуска сохраняется manifest с именем этапа и ошибкой.
 Проверку моделей и обработку аудио запускайте на Ubuntu. В этом рабочем

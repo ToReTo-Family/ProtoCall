@@ -4,8 +4,6 @@ from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).parent.resolve()
 
-# The server owns this file. Existing process environment takes precedence.
-# Use an explicit path so CLI invocations do not depend on the working directory.
 load_dotenv(dotenv_path=PROJECT_ROOT / ".env", override=False)
 
 # Основные папки

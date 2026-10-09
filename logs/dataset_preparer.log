@@ -1,48 +1,44 @@
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- ======================================================================
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- ЗАПУСК СКРИПТА ПОДГОТОВКИ ДАТАСЕТА
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- Исходная директория: /home/user/Kachanov/ProtoCall_Project/data/raw/rzd_labeling
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- Директория результата: /home/user/Kachanov/ProtoCall_Project/data/processed/rzd_results
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- ======================================================================
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- Найдено подпапок для обработки: 7
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- ----------------------------------------------------------------------
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- СТАТИСТИКА СБОРА ДАННЫХ:
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] --   Найдено wav файлов: 304
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] --   Успешно валидировано сегментов: 230
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] --   Обработано папок: 7
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- ----------------------------------------------------------------------
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- Начало склеивания аудиофайлов...
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 10/230
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 20/230
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 30/230
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 40/230
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 50/230
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 60/230
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 70/230
-2026-09-09 15:46:38 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 80/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 90/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 100/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 110/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 120/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 130/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 140/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 150/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 160/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 170/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 180/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 190/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 200/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 210/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 220/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 230/230
-2026-09-09 15:46:39 -- INFO -- [dataset_preparer] -- Объединение аудио массивов в памяти...
-2026-09-09 15:46:40 -- INFO -- [dataset_preparer] -- Сохранение объединенного аудио: /home/user/Kachanov/ProtoCall_Project/data/processed/rzd_results/combined.wav
-2026-09-09 15:46:41 -- INFO -- [dataset_preparer] -- ✅ Аудио успешно создано. Длительность: 42.67 мин (2560.22 сек)
-2026-09-09 15:46:41 -- INFO -- [dataset_preparer] -- Начало формирования объединенного CSV...
-2026-09-09 15:46:41 -- INFO -- [dataset_preparer] -- Сохранён объединенный CSV: /home/user/Kachanov/ProtoCall_Project/data/processed/rzd_results/combined.csv (1561 строк)
-2026-09-09 15:46:41 -- INFO -- [dataset_preparer] -- ======================================================================
-2026-09-09 15:46:41 -- INFO -- [dataset_preparer] -- ✅ ПОДГОТОВКА ДАТАСЕТА УСПЕШНО ЗАВЕРШЕНА!
-2026-09-09 15:46:41 -- INFO -- [dataset_preparer] --   🎵 Аудио: /home/user/Kachanov/ProtoCall_Project/data/processed/rzd_results/combined.wav
-2026-09-09 15:46:41 -- INFO -- [dataset_preparer] --   📄 CSV:    /home/user/Kachanov/ProtoCall_Project/data/processed/rzd_results/combined.csv
-2026-09-09 15:46:41 -- INFO -- [dataset_preparer] --   ⏱  Длительность: 0.71 ч (42.67 мин)
-2026-09-09 15:46:41 -- INFO -- [dataset_preparer] --   📝 Строк транскрипции: 1561
-2026-09-09 15:46:41 -- INFO -- [dataset_preparer] -- ======================================================================
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- ======================================================================
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- ЗАПУСК СКРИПТА ПОДГОТОВКИ ДАТАСЕТА
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Исходная директория: /home/user/Kachanov/ProtoCall_Project/data/raw/rzd_labeling
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Директория результата: /home/user/Kachanov/ProtoCall_Project/data/processed/rzd_results
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- ======================================================================
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Найдено подпапок для обработки: 7
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- ----------------------------------------------------------------------
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- СТАТИСТИКА СБОРА ДАННЫХ:
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] --   Найдено wav файлов: 256
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] --   Успешно валидировано сегментов: 182
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] --   Обработано папок: 7
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- ----------------------------------------------------------------------
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Начало склеивания аудиофайлов...
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 10/182
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 20/182
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 30/182
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 40/182
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 50/182
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 60/182
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 70/182
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 80/182
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 90/182
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 100/182
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 110/182
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 120/182
+2026-10-09 10:37:05 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 130/182
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 140/182
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 150/182
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 160/182
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 170/182
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 180/182
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] -- Обработано аудиофайлов: 182/182
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] -- Объединение аудио массивов в памяти...
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] -- Сохранение объединенного аудио: /home/user/Kachanov/ProtoCall_Project/data/processed/rzd_results/combined.wav
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] -- ✅ Аудио успешно создано. Длительность: 38.33 мин (2299.79 сек)
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] -- Начало формирования объединенного CSV...
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] -- Сохранён объединенный CSV: /home/user/Kachanov/ProtoCall_Project/data/processed/rzd_results/combined.csv (1429 строк)
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] -- ======================================================================
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] -- ✅ ПОДГОТОВКА ДАТАСЕТА УСПЕШНО ЗАВЕРШЕНА!
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] --   🎵 Аудио: /home/user/Kachanov/ProtoCall_Project/data/processed/rzd_results/combined.wav
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] --   📄 CSV:   /home/user/Kachanov/ProtoCall_Project/data/processed/rzd_results/combined.csv
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] --   ⏱  Длительность: 0.64 ч (38.33 мин)
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] --   📝 Строк транскрипции: 1429
+2026-10-09 10:37:06 -- INFO -- [dataset_preparer] -- ======================================================================
