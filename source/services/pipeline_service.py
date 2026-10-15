@@ -81,13 +81,22 @@ class PipelineService:
         meeting_title: str = "",
         secretary_name: str = "",
         location: str = "",
+        *,
+        draft_only: bool = False,
+        stage_callback=None,
+        run_directory: Path | None = None,
     ) -> Path:
         from source.services.audio_service import prepare_audio
         from source.services.diarization_service import DiarizationService
 
         run_id = uuid.uuid4().hex
-        run_dir = self.config.output_dir / run_id
-        run_dir.mkdir(parents=True, exist_ok=False)
+        run_dir = run_directory or self.config.output_dir / run_id
+        run_dir.mkdir(parents=True, exist_ok=run_directory is not None)
+        previous_manifest = None
+        if run_directory and (run_dir / "manifest.json").is_file():
+            previous_manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+            if previous_manifest.get("config") != self.config.model_dump(mode="json"):
+                raise ValueError("Cannot resume a run with a different pipeline configuration")
         packages = {}
         for package in [
             "faster-whisper",
@@ -118,10 +127,24 @@ class PipelineService:
         total_start = time.perf_counter()
 
         def stage(name, operation):
+            if stage_callback:
+                stage_callback(name, run_dir)
             start = time.perf_counter()
             logger.info("[%s] %s", run_id, name)
             try:
-                value = operation()
+                checkpoints = {
+                    "audio": ("audio.json", AudioInput),
+                    "asr": ("asr.json", ASRResult),
+                    "diarization": ("diarization.json", DiarizationResult),
+                    "alignment": ("speech.json", DiarizedSpeech),
+                    "diarization_lm": ("transcript.json", MeetingTranscript),
+                    "qwen": ("summary.json", ProtocolSummary),
+                }
+                cached = checkpoints.get(name) if run_directory else None
+                if cached and (run_dir / cached[0]).is_file():
+                    value = cached[1].model_validate_json((run_dir / cached[0]).read_text(encoding="utf-8"))
+                else:
+                    value = operation()
                 manifest["stages"][name] = {"status": "ok"}
                 return value
             except Exception as exc:
@@ -150,7 +173,7 @@ class PipelineService:
                     raise ValueError("Meeting number is required")
                 if not Path(audio_path).is_file():
                     raise FileNotFoundError(audio_path)
-                if self.doc_service is None and not self.config.template_path.is_file():
+                if not draft_only and self.doc_service is None and not self.config.template_path.is_file():
                     raise FileNotFoundError(
                         f"Template missing: {self.config.template_path}; run generate-template"
                     )
@@ -158,7 +181,11 @@ class PipelineService:
                 with Path(audio_path).open("rb") as stream:
                     for block in iter(lambda: stream.read(1024 * 1024), b""):
                         digest.update(block)
-                manifest["audio_sha256"] = digest.hexdigest()
+                audio_digest = digest.hexdigest()
+                if previous_manifest and previous_manifest.get("audio_sha256") not in {None, audio_digest}:
+                    manifest["audio_sha256"] = previous_manifest["audio_sha256"]
+                    raise ValueError("Cannot resume a run with different input audio")
+                manifest["audio_sha256"] = audio_digest
                 if (
                     self.config.diarization_lm.enabled
                     and self.refinement_service is None
@@ -363,6 +390,12 @@ class PipelineService:
                 ),
             )
             self._save(protocol, run_dir / "protocol.json")
+
+            if draft_only:
+                manifest["output"] = str(run_dir / "protocol.json")
+                manifest["status"] = "draft_ready"
+                self._save(manifest, manifest_path)
+                return run_dir / "protocol.json"
 
             def document():
                 if self.doc_service is None:

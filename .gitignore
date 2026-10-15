@@ -13,11 +13,17 @@ wheels/
 # Virtual environments
 .venv
 .env
+.env.*
+!.env.web.example
 
 # Игнорировать аудиофайлы везде в проекте
 *.wav
 *.mp3
 *.ogg
+*.m4a
+*.flac
+*.mp4
+*.webm
 
 # Игнорировать архивы
 *.zip
@@ -33,3 +39,15 @@ data/raw/
 .ruff_cache/
 data/processed/meetings/
 data/processed/speaker_embeddings/
+data/processed/
+data/spiker_db/*.db
+data/spiker_db/*.db-*
+logs/
+.env.web
+frontend/node_modules/
+frontend/dist/
+data/web/
+backups/
+!frontend/package-lock.json
+!requirements-web.lock
+!uv.lock

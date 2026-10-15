@@ -1,40 +1,119 @@
-version: '3.8'
+name: protocall
+
+x-app: &app
+  image: protocall-api:local
+  build:
+    context: .
+    dockerfile: docker/Dockerfile.api
+  env_file: ["${WEB_ENV_FILE:-.env.web}"]
+  environment: &app-env
+    DATABASE_URL: postgresql+psycopg://protocall:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.web}@postgres:5432/protocall
+    REDIS_URL: redis://redis:6379/0
+    DATA_ROOT: /app/data/web
+  volumes: [app_data:/app/data/web]
+  restart: unless-stopped
+  init: true
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
 
 services:
-  ml_backend:
-    build:
-      context: ./ml_backend
-      dockerfile: Dockerfile
-    container_name: meeting_protocol_ml
+  postgres:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: protocall
+      POSTGRES_USER: protocall
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.web}
+    volumes: [pg_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U protocall -d protocall"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
     restart: unless-stopped
-    
-    # Проброс порта только на localhost хост-машины
-    ports:
-      - "127.0.0.1:8000:8000"
-      
-    # Настройки GPU: СТРОГО GPU 0, так как на GPU 1 свободно всего 9 ГБ!
+  redis:
+    image: redis:7.4-alpine
+    command: [redis-server, --appendonly, "yes"]
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  migrate:
+    <<: *app
+    command: [alembic, upgrade, head]
+    restart: "no"
+    depends_on:
+      postgres: {condition: service_healthy}
+  api:
+    <<: *app
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    extra_hosts: [host.docker.internal:host-gateway]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  worker-cpu:
+    <<: *app
+    command: [celery, -A, "webapp.tasks:celery", worker, -Q, cpu, --concurrency=2, --loglevel=INFO, "--hostname=cpu@%h"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  scheduler:
+    <<: *app
+    command: [celery, -A, "webapp.tasks:celery", beat, --loglevel=INFO, --schedule=/tmp/celerybeat-schedule]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  worker-gpu:
+    <<: *app
+    image: protocall-ml:local
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.ml
+    env_file: [.env, "${WEB_ENV_FILE:-.env.web}"]
+    environment:
+      <<: *app-env
+      HF_HOME: /home/appuser/.cache/huggingface
+      PIPELINE_CONFIG: /app/pipeline.yaml
+    volumes:
+      - app_data:/app/data/web
+      - hf_cache:/home/appuser/.cache/huggingface
+      - ./pipeline.yaml:/app/pipeline.yaml:ro
+    extra_hosts: [host.docker.internal:host-gateway]
     deploy:
       resources:
         reservations:
           devices:
             - driver: nvidia
-              device_ids: ['0'] # Используем только первую видеокарту
+              device_ids: ["${GPU_DEVICE_ID:-0}"]
               capabilities: [gpu]
-              
-    # Критически важные настройки памяти для тяжелых моделей
-    shm_size: '16gb'
-    ipc: host
-    
-    # Переменная окружения для дополнительной страховки внутри контейнера
-    environment:
-      - CUDA_VISIBLE_DEVICES=0
-
-    # Монтирование томов
-    volumes:
-      - ./data/input_audio:/app/data/input_audio
-      - ./data/speaker_db:/app/data/speaker_db
-      - ./data/output_docs:/app/data/output_docs
-      - model_cache:/root/.cache
+    shm_size: 8gb
+    stop_grace_period: 10m
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  web:
+    image: protocall-web:local
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+    ports: ["${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8080}:80"]
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
 
 volumes:
-  model_cache:
+  pg_data:
+  redis_data:
+  app_data:
+  hf_cache:

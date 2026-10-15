@@ -416,6 +416,22 @@ def test_pipeline_end_to_end_and_failure_manifest(audio, tmp_path):
     assert manifest["speaker_counts"]["unknown"] == 1
     assert all(x["seconds"] >= 0 for x in manifest["stages"].values())
     assert (output.parent / "protocol.json").is_file()
+    # Web mode stops before DOCX, does not require a Word template, and reuses ASR.
+    cfg.template_path.unlink()
+    visited = []
+    web_run = tmp_path / "web-run"
+    draft = pipeline.process_meeting(
+        audio.path, "07.10.2026", "1", draft_only=True, run_directory=web_run,
+        stage_callback=lambda name, path: visited.append(name),
+    )
+    assert draft.name == "protocol.json"
+    assert not list(web_run.glob("*.docx"))
+    assert "qwen" in visited and "docx" not in visited
+    original_asr = pipeline.asr_service
+    pipeline.asr_service = SimpleNamespace(transcribe_audio=lambda _: pytest.fail("ASR checkpoint was not reused"))
+    assert pipeline.process_meeting(audio.path, "07.10.2026", "1", draft_only=True, run_directory=web_run) == draft
+    pipeline.asr_service = original_asr
+    DocumentService.create_template(cfg.template_path)
     pipeline.llm_service = SimpleNamespace(generate_summary=lambda t, **kw: {})
     with pytest.raises(PipelineFormatError):
         pipeline.process_meeting(audio.path, "07.10.2026", "2")
