@@ -1,0 +1,44 @@
+{
+  "ok": true,
+  "ollama_host": "http://localhost:11434",
+  "checks": {
+    "dependencies": {
+      "ok": true,
+      "result": [
+        "faster_whisper",
+        "pyannote.audio",
+        "sentence_transformers",
+        "diarizationlm",
+        "ollama"
+      ]
+    },
+    "devices": {
+      "ok": true,
+      "result": {
+        "torch": "2.5.1+cu124",
+        "cuda": "12.4",
+        "gpu_count": 2,
+        "asr_compute_types": [
+          "bfloat16",
+          "float16",
+          "float32",
+          "int8",
+          "int8_bfloat16",
+          "int8_float16",
+          "int8_float32"
+        ]
+      }
+    },
+    "template": {
+      "ok": true,
+      "result": "/home/user/Kachanov/ProtoCall_Project/data/templates/protocol_template.docx"
+    },
+    "ollama_models": {
+      "ok": true,
+      "result": {
+        "hf.co/mradermacher/DiarizationLM-Gemma-4-E4B-v1-GGUF:Q4_K_M": "dab748301e31d38d4f3ea3a17dc9b9dc51c5bd5a2a2f5ecf07b4c3e4fd0f5dd3",
+        "qwen3.5:9b": "c97eb11d70b1acdc88af01eef566c1fe4f7fbe93eb1afc06871132f293ff425a"
+      }
+    }
+  }
+}

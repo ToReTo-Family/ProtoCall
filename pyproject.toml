@@ -3,7 +3,7 @@ name = "protocall-project"
 version = "0.1.0"
 description = "Система автоматического протоколирования заседаний с диаризацией речи"
 readme = "README.md"
-requires-python = ">=3.11, <3.15"
+requires-python = ">=3.11, <3.13"
 dependencies = [
     "pydantic>=2.0.0",
     "soundfile>=0.12.0",
@@ -11,19 +11,21 @@ dependencies = [
     "PyYAML>=6.0",
     "sqlalchemy>=2.1.1",
     "faster-whisper>=1.0.0",
+    "av>=12.0.0, <19.0.0",
     "speechbrain>=1.0.0",
-    "torch>=2.0.0",
-    "torchaudio>=2.0.0",
+    "torch==2.6.0",
+    "torchaudio==2.6.0",
+    "torchvision==0.21.0",
     "docxtpl>=0.16.0",
     "python-docx>=1.1.0",
     "pydantic-settings>=2.0.0",
     "librosa>=0.10.0",
     "ollama>=0.6.3",
-    "sentence-transformers>=6.1.0",
+    "sentence-transformers>=6.0.0",
     "diarizationlm>=0.1.5",
     "pyannote-audio>=4.0.7",
     "python-dotenv>=1.2.4",
-    "huggingface-hub>=1.33.0",
+    "huggingface-hub>=1.3.0, <2.0.0",
 ]
 
 [project.scripts]
@@ -57,18 +59,50 @@ build-backend = "hatchling.build"
 [project.optional-dependencies]
 ml = [
     "pyannote.audio>=4.0.0",
-    "sentence-transformers>=6.1.0",
-    "transformers>=5.19.0",
+    "sentence-transformers>=6.0.0",
+    "transformers>=5.0.0, <6.0.0",
     "diarizationlm==0.1.5",
 ]
 
-# Inference uses only the pinned speaker-transfer utilities, whose imports are
-# numpy/numba/scipy/tqdm. Upstream also lists training dependencies, including
-# tensorflow-text without Windows/cp314 wheels. Verified by the TPST test.
+# Переопределение метаданных для обхода завышенных требований к версиям PyTorch
+# 1. diarizationlm (убираем ненужный tensorflow-text)
 [[tool.uv.dependency-metadata]]
 name = "diarizationlm"
 version = "0.1.5"
-requires-dist = ["numpy", "numba", "scipy", "tqdm"]
+requires-dist = [
+    "numpy",
+    "numba",
+    "scipy",
+    "tqdm"
+]
+
+# 2. pyannote-audio (разрешаем использование torch 2.6.0 вместо искусственного требования 2.8.0)
+[[tool.uv.dependency-metadata]]
+name = "pyannote-audio"
+version = "4.0.7"
+requires-dist = [
+    "asteroid-filterbanks>=0.4.0",
+    "einops>=0.8.1",
+    "huggingface-hub>=0.28.1",
+    "lightning>=2.4",
+    "matplotlib>=3.10.0",
+    "opentelemetry-api>=1.34.0",
+    "opentelemetry-exporter-otlp>=1.34.0",
+    "opentelemetry-sdk>=1.34.0",
+    "pyannote-core>=6.0.1",
+    "pyannote-database>=6.1.1",
+    "pyannote-metrics>=4.0.0",
+    "pyannote-pipeline>=4.0.0",
+    "pyannoteai-sdk>=0.3.0",
+    "pytorch-metric-learning>=2.8.1",
+    "rich>=13.9.4",
+    "safetensors>=0.5.2",
+    "torch-audiomentations>=0.12.0",
+    "torch>=2.5.0",
+    "torchaudio>=2.5.0",
+    "torchcodec>=0.7.0",
+    "torchmetrics>=1.6.1"
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["source"]
@@ -82,3 +116,21 @@ dev = [
 
 [tool.uv]
 environments = ["sys_platform == 'linux'"]
+
+# Явный индекс PyTorch для CUDA 12.4 (не переопределяет PyPI для остальных пакетов)
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
+
+# Привязка конкретных пакетов к этому индексу только на Linux
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cu124", marker = "sys_platform == 'linux'" },
+]
+torchaudio = [
+    { index = "pytorch-cu124", marker = "sys_platform == 'linux'" },
+]
+torchvision = [
+    { index = "pytorch-cu124", marker = "sys_platform == 'linux'" },
+]
