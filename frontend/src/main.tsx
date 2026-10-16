@@ -30,20 +30,46 @@ function Markdown({text}:{text:string}){
 }
 
 function Auth({onLogin}:{onLogin:(value:any)=>void}) {
-  const resetToken=location.hash.startsWith('#reset=')?location.hash.slice(7):'';
-  const [mode,setMode]=useState(resetToken?'reset':'login');const [notice,setNotice]=useState('');
-  return <div className="auth-layout"><div className="auth-story"><div className="brand"><span className="brand-mark"><AudioLines/></span>ProtoCall</div><div><span className="eyebrow">ОТ ВСТРЕЧИ К РЕШЕНИЯМ</span><h1>Главное в разговоре.<br/>Порядок в решениях.</h1><p>Запись, стенограмма и согласованный протокол — в одном рабочем пространстве.</p><div className="wave">{Array.from({length:36},(_,i)=><i key={i} style={{height:18+Math.abs(Math.sin(i*1.7))*70}}/>)}</div><div className="story-steps"><span>01 Запишите</span><span>02 Уточните</span><span>03 Сохраните</span></div></div><small>Локальные модели · Ваш сервер · Ваши данные</small></div><div className="auth-main"><div className="auth-box"><span className="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</span><h2>{{login:'Рады видеть вас',register:'Создать аккаунт',forgot:'Восстановить доступ',reset:'Новый пароль'}[mode]}</h2><p className="muted">{mode==='register'?'Регистрация открыта. Начните работу без приглашения.':'Ваши совещания и решения всегда под рукой.'}</p>{notice&&<div role="status" className="notice">{notice}</div>}<Form key={mode} button={{login:'Войти в ProtoCall',register:'Зарегистрироваться',forgot:'Отправить ссылку',reset:'Сохранить пароль'}[mode]} submit={async data=>{
-    if(mode==='forgot'){const r=await api('/auth/forgot','POST',{email:field(data,'email')});setNotice(r.message);return}
-    if(mode==='reset'){await api('/auth/reset','POST',{token:resetToken,password:field(data,'password')});history.replaceState(null,'',location.pathname);setMode('login');setNotice('Пароль изменён. Войдите с новым паролем.');return}
-    const body:any={email:field(data,'email'),password:field(data,'password')};if(mode==='register')body.name=field(data,'name');onLogin(await api('/auth/'+mode,'POST',body));
-  }}>{mode==='register'&&<Field label="Как вас зовут" name="name" required/>}{mode!=='reset'&&<Field label="Электронная почта" name="email" type="email" required/>}{mode!=='forgot'&&<Field label="Пароль" name="password" type="password" required/>}{['register','reset'].includes(mode)&&<small className="muted">Не менее 8 символов, включая латинскую букву.</small>}</Form><div className="auth-links"><button onClick={()=>{setMode(mode==='register'?'login':'register');setNotice('')}}>{mode==='register'?'Уже есть аккаунт? Войти':'Создать аккаунт'}</button><button onClick={()=>{setMode('forgot');setNotice('')}}>Забыли пароль?</button></div><p className="privacy">Администраторы организации могут просматривать рабочие протоколы и переписку с моделью. Их действия фиксируются в журнале.</p></div></div></div>
+  const [mode,setMode] = useState<'login'|'register'>('login');
+  return <div className="auth-layout">
+    <div className="auth-story">
+      <div className="brand"><span className="brand-mark"><AudioLines/></span>ProtoCall</div>
+      <div>
+        <span className="eyebrow">ОТ ВСТРЕЧИ К РЕШЕНИЯМ</span>
+        <h1>Главное в разговоре.<br/>Порядок в решениях.</h1>
+        <p>Запись, стенограмма и согласованный протокол — в одном рабочем пространстве.</p>
+        <div className="wave">{Array.from({length:36},(_,i)=><i key={i} style={{height:18+Math.abs(Math.sin(i*1.7))*70}}/>)}</div>
+        <div className="story-steps"><span>01 Запишите</span><span>02 Уточните</span><span>03 Сохраните</span></div>
+      </div>
+      <small>Локальные модели · Ваш сервер · Ваши данные</small>
+    </div>
+    <div className="auth-main"><div className="auth-box">
+      <span className="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</span>
+      <h2>{mode==='register'?'Создать аккаунт':'Рады видеть вас'}</h2>
+      <p className="muted">{mode==='register'?'Регистрация открыта. Начните работу без приглашения.':'Ваши совещания и решения всегда под рукой.'}</p>
+      <Form key={mode} button={mode==='register'?'Зарегистрироваться':'Войти в ProtoCall'} submit={async data=>{
+        const body:any={email:field(data,'email'),password:field(data,'password')};
+        if(mode==='register') body.name=field(data,'name');
+        onLogin(await api('/auth/'+mode,'POST',body));
+      }}>
+        {mode==='register'&&<Field label="Как вас зовут" name="name" required/>}
+        <Field label="Электронная почта" name="email" type="email" required/>
+        <Field label="Пароль" name="password" type="password" required/>
+        {mode==='register'&&<small className="muted">Не менее 8 символов, включая латинскую букву.</small>}
+      </Form>
+      <div className="auth-links"><button onClick={()=>setMode(mode==='register'?'login':'register')}>{mode==='register'?'Уже есть аккаунт? Войти':'Создать аккаунт'}</button></div>
+      <p className="muted" style={{fontSize:12,marginBottom:18}}>Забыли пароль? Обратитесь к администратору приложения: он сможет установить новый пароль.</p>
+      <p className="privacy">Администраторы организации могут просматривать рабочие протоколы и переписку с моделью. Их действия фиксируются в журнале.</p>
+    </div></div>
+  </div>
 }
+
 
 function App(){
   const [auth,setAuth]=useState<any>(null);const [loading,setLoading]=useState(true);const [page,setPage]=useState('dashboard');const [selected,setSelected]=useState('');const [toast,setToast]=useState('');
   const qc=useQueryClient();
   const login=(value:any)=>{setCsrf(value.csrf);setAuth(value.user);setLoading(false)};
-  useEffect(()=>{if(location.hash.startsWith('#reset=')){setLoading(false);return}api('/auth/me').then(login).catch(()=>setLoading(false))},[]);
+  useEffect(()=>{api('/auth/me').then(login).catch(()=>setLoading(false))},[]);
   useEffect(()=>{const expired=()=>{setAuth(null);setCsrf('');qc.clear()};window.addEventListener('protocall-session-expired',expired);return()=>window.removeEventListener('protocall-session-expired',expired)},[qc]);
   useEffect(()=>{const theme=auth?.theme||'light';const media=matchMedia('(prefers-color-scheme: dark)');const apply=()=>document.documentElement.dataset.theme=theme==='system'?(media.matches?'dark':'light'):theme;apply();media.addEventListener('change',apply);return()=>media.removeEventListener('change',apply)},[auth?.theme]);
   useEffect(()=>{if(!toast)return;const id=setTimeout(()=>setToast(''),7000);return()=>clearTimeout(id)},[toast]);
@@ -108,6 +134,83 @@ function Libraries({selected,navigate,action}:{selected:string,navigate:(p:strin
 
 function Templates({action}:{action:Action}){const query=useData('/templates');const [open,setOpen]=useState(false);const [kind,setKind]=useState('content');const qc=useQueryClient();return <><PageTitle title="Шаблоны" subtitle="Единая структура содержания и привычное оформление документов."><Button onClick={()=>setOpen(true)}><Plus size={18}/>Добавить шаблон</Button></PageTitle><div className="notice">Шаблон содержания помогает модели подготовить текст. Word-шаблон определяет оформление файла при экспорте.</div><QueryError query={query}/><div className="cards-grid">{query.data?.map((t:any)=><div className="template-card" key={t.id}><span className={'stat-icon '+(t.kind==='word'?'mint':'lilac')}><FileText/></span><span className="badge">{t.kind==='word'?'Word':'Содержание'} {t.archived?'· Архив':''}</span><h3>{t.name}</h3><p>{t.description||'Без описания'}</p><small>{t.shared?'Общий шаблон':'Личный шаблон'}</small><details><summary>Просмотр</summary><p className="template-preview">{t.text}</p></details><button onClick={()=>action(()=>api('/templates/'+t.id,'PATCH',{active:t.archived}),t.archived?'Восстановлено':'Архивировано')}>{t.archived?'Восстановить':'В архив'}</button></div>)}{!query.data?.length&&<Empty title="Сохраните удобный формат">Загрузите пример протокола или опишите требования к содержанию.</Empty>}</div><Modal title="Новый шаблон" open={open} onClose={()=>setOpen(false)}><Form submit={async data=>{data.set('kind',kind);data.set('shared',String(data.has('shared')));if(!(data.get('file') as File)?.size)data.delete('file');await api('/templates','POST',data);setOpen(false);qc.invalidateQueries()}}><Field label="Название" name="name" required/><label>Тип<select value={kind} onChange={e=>setKind(e.target.value)}><option value="content">Содержание для чата</option><option value="word">Оформление Word</option></select></label><label>Описание<textarea name="description"/></label>{kind==='content'?<label>Требования к результату<textarea name="text_value" placeholder="Разделы: Слушали, Решили, Поручения. Краткий деловой стиль…"/></label>:<p className="muted">Поддерживаются простые поля: {'{{ meeting_title }}'}, {'{{ meeting_date }}'}, {'{{ meeting_number }}'}, {'{{ protocol_text }}'}, {'{{ participants }}'}, {'{{ secretary_name }}'}, {'{{ location }}'}, {'{{ transcript_text }}'}. Условия и выражения не допускаются.</p>}<label>Загрузить {kind==='word'?'DOCX с полями':'пример DOCX или текст TXT/MD'}<input name="file" type="file" accept={kind==='word'?'.docx':'.docx,.txt,.md'} required={kind==='word'}/></label><label className="checkbox"><input name="shared" type="checkbox"/>Разрешить всем пользователям использовать шаблон</label></Form></Modal></>}
 
-function Admin({action}:{action:Action}){const users=useData('/admin/users');const [offset,setOffset]=useState(0);const audit=useData('/admin/audit?offset='+offset);const status=useData('/admin/status');const [tab,setTab]=useState('users');return <><PageTitle title="Администрирование" subtitle="Пользователи, журнал действий и состояние приложения."/><div className="tabs">{[['users','Пользователи'],['audit','Журнал действий'],['status','Система']].map(([id,label])=><button key={id} onClick={()=>setTab(id)} className={tab===id?'active':''}>{label}</button>)}</div><QueryError query={users}/>{tab==='users'&&<div className="table-card"><table><thead><tr><th>ПОЛЬЗОВАТЕЛЬ</th><th>РОЛЬ</th><th>СОСТОЯНИЕ</th><th>ДЕЙСТВИЯ</th></tr></thead><tbody>{users.data?.map((u:any)=><tr key={u.id}><td><strong>{u.name}</strong><small>{u.email}</small></td><td><select aria-label={'Роль '+u.name} value={u.role} onChange={e=>{const role=e.target.value;if(confirm('Изменить роль пользователя? Его активные сессии будут завершены.'))action(()=>api('/admin/users/'+u.id,'PATCH',{active:u.active,role}),'Роль изменена')}}><option value="user">Пользователь</option><option value="admin">Admin</option></select></td><td>{u.active?'Активен':'Заблокирован'}</td><td><button onClick={()=>{if(confirm(u.active?'Заблокировать пользователя?':'Разблокировать пользователя?'))action(()=>api('/admin/users/'+u.id,'PATCH',{active:!u.active,role:u.role}),'Доступ изменён')}}>{u.active?'Заблокировать':'Разблокировать'}</button></td></tr>)}</tbody></table></div>}{tab==='audit'&&<><div className="table-card"><table><thead><tr><th>ВРЕМЯ</th><th>ПОЛЬЗОВАТЕЛЬ</th><th>ДЕЙСТВИЕ</th><th>ОБЪЕКТ</th></tr></thead><tbody>{audit.data?.map((a:any)=><tr key={a.id}><td>{date(a.created)}</td><td>{users.data?.find((u:any)=>u.id===a.user_id)?.email||'Система'}</td><td>{a.action}<details><summary>Детали</summary><pre>{JSON.stringify(a.details,null,2)}</pre></details></td><td className="mono">{a.object_id||'—'}</td></tr>)}</tbody></table></div><div className="pagination"><Button secondary disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-100))}>Назад</Button><Button secondary disabled={(audit.data?.length||0)<100} onClick={()=>setOffset(offset+100)}>Далее</Button></div></>}{tab==='status'&&<><QueryError query={status}/><div className="card"><h3>Подключения</h3><p>База данных: {status.data?.database}</p><p>Redis: {status.data?.redis}</p><p>SMTP: {status.data?.smtp}</p><p>Ollama: {Array.isArray(status.data?.ollama)?status.data.ollama.join(', '):status.data?.ollama}</p><p>Файлы: {((status.data?.storage_bytes||0)/1048576).toFixed(1)} МБ</p><Button secondary onClick={()=>status.refetch()}>Обновить</Button></div><div className="table-card"><table><thead><tr><th>ЗАДАНИЕ</th><th>СТАТУС</th><th>СОЗДАНО</th><th/></tr></thead><tbody>{status.data?.jobs.map((j:any)=><tr key={j.id}><td>{labels[j.kind]||j.kind}<small className="mono">{j.id}</small></td><td><Badge value={j.status}/>{j.error&&<small>{j.error}</small>}</td><td>{date(j.created)}</td><td>{['pending','queued','running'].includes(j.status)?<button onClick={()=>action(()=>api('/jobs/'+j.id+'/cancel','POST'),'Отмена запрошена')}>Отменить</button>:j.status==='failed'&&j.kind!=='reset_email'?<button onClick={()=>action(()=>api('/jobs/'+j.id+'/retry','POST'),'Повтор запрошен')}>Повторить</button>:null}</td></tr>)}</tbody></table></div></>}</>}
+function Admin({action}:{action:Action}) {
+  const users=useData('/admin/users');
+  const [offset,setOffset]=useState(0);
+  const audit=useData('/admin/audit?offset='+offset);
+  const status=useData('/admin/status');
+  const [tab,setTab]=useState('users');
+  const [passwordUser,setPasswordUser]=useState<any>(null);
+  const [notice,setNotice]=useState('');
+  return <>
+    <PageTitle title="Администрирование" subtitle="Пользователи, пароли, журнал действий и состояние приложения."/>
+    {notice&&<div className="notice" role="status">{notice}</div>}
+    <div className="tabs">{[['users','Пользователи'],['audit','Журнал действий'],['status','Система']].map(([id,label])=><button key={id} onClick={()=>setTab(id)} className={tab===id?'active':''}>{label}</button>)}</div>
+    <QueryError query={users}/>
+    {tab==='users'&&<div className="table-card"><table>
+      <thead><tr><th>ПОЛЬЗОВАТЕЛЬ</th><th>РОЛЬ</th><th>СОСТОЯНИЕ</th><th>ДЕЙСТВИЯ</th></tr></thead>
+      <tbody>{users.data?.map((u:any)=><tr key={u.id}>
+        <td><strong>{u.name}</strong><small>{u.email}</small></td>
+        <td><select aria-label={'Роль '+u.name} value={u.role} onChange={e=>{
+          const role=e.target.value;
+          if(confirm('Изменить роль пользователя? Его активные сессии будут завершены.'))
+            action(()=>api('/admin/users/'+u.id,'PATCH',{active:u.active,role}),'Роль изменена');
+        }}><option value="user">Пользователь</option><option value="admin">Admin</option></select></td>
+        <td>{u.active?'Активен':'Заблокирован'}</td>
+        <td><div className="row wrap">
+          <button onClick={()=>{setNotice('');setPasswordUser(u)}}>Изменить пароль</button>
+          <button onClick={()=>{
+            if(confirm(u.active?'Заблокировать пользователя?':'Разблокировать пользователя?'))
+              action(()=>api('/admin/users/'+u.id,'PATCH',{active:!u.active,role:u.role}),'Доступ изменён');
+          }}>{u.active?'Заблокировать':'Разблокировать'}</button>
+        </div></td>
+      </tr>)}</tbody>
+    </table></div>}
+    {tab==='audit'&&<>
+      <div className="table-card"><table>
+        <thead><tr><th>ВРЕМЯ</th><th>ПОЛЬЗОВАТЕЛЬ</th><th>ДЕЙСТВИЕ</th><th>ОБЪЕКТ</th></tr></thead>
+        <tbody>{audit.data?.map((a:any)=><tr key={a.id}>
+          <td>{date(a.created)}</td><td>{users.data?.find((u:any)=>u.id===a.user_id)?.email||'Система'}</td>
+          <td>{a.action}<details><summary>Детали</summary><pre>{JSON.stringify(a.details,null,2)}</pre></details></td>
+          <td className="mono">{a.object_id||'—'}</td>
+        </tr>)}</tbody>
+      </table></div>
+      <div className="pagination"><Button secondary disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-100))}>Назад</Button><Button secondary disabled={(audit.data?.length||0)<100} onClick={()=>setOffset(offset+100)}>Далее</Button></div>
+    </>}
+    {tab==='status'&&<>
+      <QueryError query={status}/>
+      <div className="card"><h3>Подключения</h3>
+        <p>База данных: {status.data?.database}</p><p>Redis: {status.data?.redis}</p>
+        <p>Ollama: {Array.isArray(status.data?.ollama)?status.data.ollama.join(', '):status.data?.ollama}</p>
+        <p>Файлы: {((status.data?.storage_bytes||0)/1048576).toFixed(1)} МБ</p>
+        <Button secondary onClick={()=>status.refetch()}>Обновить</Button>
+      </div>
+      <div className="table-card"><table>
+        <thead><tr><th>ЗАДАНИЕ</th><th>СТАТУС</th><th>СОЗДАНО</th><th/></tr></thead>
+        <tbody>{status.data?.jobs.map((j:any)=><tr key={j.id}>
+          <td>{labels[j.kind]||j.kind}<small className="mono">{j.id}</small></td>
+          <td><Badge value={j.status}/>{j.error&&<small>{j.error}</small>}</td><td>{date(j.created)}</td>
+          <td>{['pending','queued','running'].includes(j.status)?<button onClick={()=>action(()=>api('/jobs/'+j.id+'/cancel','POST'),'Отмена запрошена')}>Отменить</button>:
+            j.status==='failed'?<button onClick={()=>action(()=>api('/jobs/'+j.id+'/retry','POST'),'Повтор запрошен')}>Повторить</button>:null}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </>}
+    <Modal title="Изменить пароль пользователя" open={!!passwordUser} onClose={()=>setPasswordUser(null)}>
+      {passwordUser&&<Form button="Установить новый пароль" submit={async data=>{
+        const password=field(data,'password');
+        if(password!==field(data,'password_confirm')) throw new Error('Пароли не совпадают');
+        await api('/admin/users/'+passwordUser.id+'/password','POST',{password});
+        setPasswordUser(null);
+        setNotice('Пароль изменён. Все сессии пользователя завершены. Передайте новый пароль пользователю лично.');
+      }}>
+        <p><strong>{passwordUser.name}</strong><br/>{passwordUser.email}</p>
+        <Field label="Новый пароль" name="password" type="password" required/>
+        <Field label="Повторите новый пароль" name="password_confirm" type="password" required/>
+        <small className="muted">От 8 символов и хотя бы одна латинская буква. Все сессии этой учётной записи будут завершены; это относится и к вашему аккаунту, если вы меняете собственный пароль.</small>
+      </Form>}
+    </Modal>
+  </>
+}
+
 
 createRoot(document.getElementById('root')!).render(<React.StrictMode><QueryClientProvider client={client}><App/></QueryClientProvider></React.StrictMode>);

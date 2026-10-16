@@ -1,18 +1,17 @@
 import json
-import secrets
 import time
 from datetime import datetime
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from webapp import schemas as s
 from webapp.db import SessionLocal, get_db
 from webapp.domain import add_revision, latest_revision, library_access, meeting_access, public, public_user, snapshot_preset, template_access
-from webapp.models import Audit, Job, Library, LoginSession, Meeting, Message, PasswordReset, Preset, Revision, Sample, Speaker, StoredFile, Template, TranscriptRevision, User
-from webapp.security import DUMMY_HASH, admin, audit, current_user, digest, hasher, new_session, password_valid, rate_limit, revoke_sessions, verify_password
+from webapp.models import Audit, Job, Library, LoginSession, Meeting, Message, Preset, Revision, Sample, Speaker, StoredFile, Template, TranscriptRevision, User
+from webapp.security import DUMMY_HASH, admin, audit, current_user, hasher, new_session, password_valid, rate_limit, revoke_sessions, verify_password
 from webapp.settings import settings
 from webapp.storage import AUDIO_EXTENSIONS, extract_template, file_path, store_upload
 
@@ -112,34 +111,6 @@ def change_password(body: s.PasswordChange, user=Depends(current_user), db=Depen
     user.password_hash = hasher.hash(password_valid(body.password))
     revoke_sessions(db, user.id)
     audit(db, user, "auth.password_changed")
-    return {"ok": True}
-
-
-@app.post("/api/auth/forgot")
-def forgot(body: s.Forgot, request: Request, db=Depends(get_db)):
-    rate_limit(db, f"forgot-ip:{request.client.host}", 20, 3600)
-    rate_limit(db, f"forgot-email:{str(body.email).lower()}", 3, 3600)
-    user = db.scalar(select(User).where(User.email == str(body.email).lower(), User.active.is_(True)))
-    if user:
-        # Token is generated only by the mail worker, never retained in job payloads.
-        enqueue(db, user, "reset_email")
-    return {"message": "Если аккаунт существует, письмо с инструкцией будет отправлено"}
-
-
-@app.post("/api/auth/reset")
-def reset(body: s.Reset, request: Request, db=Depends(get_db)):
-    rate_limit(db, f"reset:{request.client.host}", 20)
-    row = db.scalar(select(PasswordReset).where(PasswordReset.token_hash == digest(body.token)).with_for_update())
-    if not row or row.used or row.expires < time.time():
-        raise HTTPException(422, "Ссылка недействительна или истекла")
-    user = db.get(User, row.user_id)
-    if not user.active:
-        raise HTTPException(422, "Ссылка недействительна или истекла")
-    user.password_hash = hasher.hash(password_valid(body.password))
-    for token in db.scalars(select(PasswordReset).where(PasswordReset.user_id == user.id)):
-        token.used = True
-    revoke_sessions(db, user.id)
-    audit(db, user, "auth.password_reset")
     return {"ok": True}
 
 
@@ -522,8 +493,8 @@ def retry_job(identifier: str, user=Depends(current_user), db=Depends(get_db)):
         raise HTTPException(404, "Задание не найдено")
     if row.status not in {"failed", "cancelled"}:
         raise HTTPException(409, "Задание ещё выполняется")
-    if row.kind == "reset_email":
-        raise HTTPException(409, "Повторите запрос восстановления пароля")
+    if row.kind not in {"pipeline", "sample", "chat", "summarize", "export"}:
+        raise HTTPException(409, "Этот тип задания больше не поддерживается")
     row.status, row.cancel, row.error = "pending", False, None
     if row.kind == "pipeline" and row.meeting_id:
         meeting = db.get(Meeting, row.meeting_id)
@@ -594,6 +565,19 @@ def edit_user(identifier: str, body: s.AdminUserInput, user=Depends(admin), db=D
     return public_user(row)
 
 
+@app.post("/api/admin/users/{identifier}/password")
+def admin_password(identifier: str, body: s.AdminPasswordInput, user=Depends(admin), db=Depends(get_db)):
+    password_valid(body.password)
+    rate_limit(db, "admin-password:" + user.id, 30, 3600)
+    target = db.scalar(select(User).where(User.id == identifier).with_for_update())
+    if not target:
+        raise HTTPException(404, "Пользователь не найден")
+    target.password_hash = hasher.hash(body.password)
+    revoke_sessions(db, target.id)
+    audit(db, user, "admin.password_changed", target.id)
+    return {"ok": True, "sessions_revoked": True}
+
+
 @app.get("/api/admin/audit")
 def audit_list(offset: int = 0, user_id: str = "", user=Depends(admin), db=Depends(get_db)):
     query = select(Audit)
@@ -606,7 +590,7 @@ def audit_list(offset: int = 0, user_id: str = "", user=Depends(admin), db=Depen
 def admin_status(user=Depends(admin), db=Depends(get_db)):
     import httpx
     from redis import Redis
-    checks = {"database": "ok", "smtp": "configured" if settings().smtp_host else "not_configured"}
+    checks = {"database": "ok"}
     try:
         Redis.from_url(settings().redis_url, socket_connect_timeout=2).ping()
         checks["redis"] = "ok"

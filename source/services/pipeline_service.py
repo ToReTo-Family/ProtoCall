@@ -38,6 +38,7 @@ class PipelineService:
         llm_service=None,
         doc_service=None,
         audio_preparer=None,
+        ollama_client=None,
     ):
         self.config = config or PipelineConfig.load()
         self._owned_refinement = refinement_service is None
@@ -53,6 +54,7 @@ class PipelineService:
         self.llm_service = llm_service
         self.doc_service = doc_service
         self.audio_preparer = audio_preparer
+        self.ollama_client = ollama_client
 
     def _release_python_service(self, name):
         if self.config.release_python_models and self._owned_python_services[name]:
@@ -204,7 +206,7 @@ class PipelineService:
                     if self.llm_service is None:
                         required.append(self.config.qwen.model_name)
                     manifest["ollama_digests"] = check_models(
-                        create_client(self.config), required
+                        self.ollama_client or create_client(self.config), required
                     )
 
             stage("preflight", preflight)
@@ -321,7 +323,7 @@ class PipelineService:
 
                     self.refinement_service = DiarizationLMService(
                         self.config.diarization_lm,
-                        Client(
+                        self.ollama_client or Client(
                             host=self.config.ollama_host,
                             timeout=self.config.request_timeout,
                         ),
@@ -360,7 +362,7 @@ class PipelineService:
 
                     self.llm_service = LLMService(
                         self.config.qwen,
-                        Client(
+                        self.ollama_client or Client(
                             host=self.config.ollama_host,
                             timeout=self.config.request_timeout,
                         ),

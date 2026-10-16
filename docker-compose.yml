@@ -80,11 +80,11 @@ services:
     env_file: [.env, "${WEB_ENV_FILE:-.env.web}"]
     environment:
       <<: *app-env
-      HF_HOME: /home/appuser/.cache/huggingface
+      HF_HOME: /app/model_cache/huggingface
       PIPELINE_CONFIG: /app/pipeline.yaml
     volumes:
       - app_data:/app/data/web
-      - hf_cache:/home/appuser/.cache/huggingface
+      - model_cache:/app/model_cache
       - ./pipeline.yaml:/app/pipeline.yaml:ro
     extra_hosts: [host.docker.internal:host-gateway]
     deploy:
@@ -116,4 +116,4 @@ volumes:
   pg_data:
   redis_data:
   app_data:
-  hf_cache:
+  model_cache:

@@ -34,14 +34,6 @@ class LoginSession(Record, Base):
     expires: Mapped[float] = mapped_column(Float)
 
 
-class PasswordReset(Record, Base):
-    __tablename__ = "web_password_resets"
-    user_id: Mapped[str] = mapped_column(ForeignKey("web_users.id"))
-    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    expires: Mapped[float] = mapped_column(Float)
-    used: Mapped[bool] = mapped_column(Boolean, default=False)
-
-
 class Library(Record, Base):
     __tablename__ = "web_libraries"
     owner_id: Mapped[str] = mapped_column(ForeignKey("web_users.id"), index=True)

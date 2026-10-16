@@ -16,13 +16,6 @@ class Settings(BaseSettings):
     session_hours: int = Field(default=24, ge=1, le=720)
     max_upload_mb: int = Field(default=1024, ge=1, le=1024)
     user_storage_mb: int = Field(default=10240, ge=1)
-    smtp_host: str = ""
-    smtp_port: int = 587
-    smtp_user: str = ""
-    smtp_password: str = ""
-    smtp_from: str = "protocall@example.org"
-    smtp_starttls: bool = True
-    smtp_ssl: bool = False
     protocall_ollama_host: str = "http://host.docker.internal:11434"
     chat_model: str = "qwen3.5:9b"
     chat_context_chars: int = Field(default=12000, ge=1000, le=16000)

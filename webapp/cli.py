@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from webapp.db import session_scope
 from webapp.models import Audit, Library, Preset, Sample, Speaker, StoredFile, User
-from webapp.security import hasher, password_valid
+from webapp.security import hasher, password_valid, revoke_sessions
 from webapp.settings import settings
 
 
@@ -18,6 +18,8 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     create = sub.add_parser("admin", help="Create or promote an administrator")
     create.add_argument("email")
+    password_command = sub.add_parser("set-password", help="Set a password without email; requires privileged server access")
+    password_command.add_argument("email")
     migrate = sub.add_parser("import-speakers", help="Import the legacy SQLite speaker database once")
     migrate.add_argument("--source", type=Path, required=True)
     migrate.add_argument("--owner", required=True)
@@ -38,6 +40,18 @@ def main():
             user.role, user.active = "admin", True
             db.add(Audit(user_id=user.id, action="admin.cli_promote", object_id=user.id, details={}))
         print("Administrator ready")
+    elif args.command == "set-password":
+        with session_scope() as db:
+            user = db.scalar(select(User).where(User.email == args.email.strip().lower()).with_for_update())
+            if not user:
+                raise SystemExit("User does not exist")
+            password = password_valid(getpass.getpass("New password (not echoed): "))
+            if password != getpass.getpass("Repeat password: "):
+                raise SystemExit("Passwords do not match")
+            user.password_hash = hasher.hash(password)
+            revoke_sessions(db, user.id)
+            db.add(Audit(user_id=user.id, action="admin.cli_password_changed", object_id=user.id, details={"via": "server_cli"}))
+        print("Password changed; all sessions revoked")
     else:
         source = args.source.resolve()
         database = source / "metadata.db"

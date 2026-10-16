@@ -20,13 +20,8 @@ class Login(Input):
     password: str = Field(max_length=128)
 
 
-class Forgot(Input):
-    email: EmailStr
-
-
-class Reset(Input):
+class AdminPasswordInput(Input):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
-    token: str = Field(max_length=200)
     password: str = Field(max_length=128)
 
 

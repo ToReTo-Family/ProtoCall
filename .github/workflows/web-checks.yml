@@ -36,7 +36,7 @@ jobs:
       - name: Apply migrations to PostgreSQL
         run: python -m alembic upgrade head
       - name: Check web contracts on PostgreSQL
-        run: python -m pytest tests/test_webapp.py -q
+        run: python -m pytest tests/test_webapp.py tests/test_shared_ollama.py -q
       - name: Check Docker Compose configuration
         run: |
           printf 'POSTGRES_PASSWORD=ci-only-password\n' > .env.web.ci
@@ -56,3 +56,11 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+  ml-container-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build CUDA runtime and create app user without loading models
+        run: docker build --target ml-runtime -t protocall-ml-runtime:ci -f docker/Dockerfile.ml .
+      - name: Check non-root access to app-owned data and model storage
+        run: docker run --rm --user 10001:10001 --entrypoint sh protocall-ml-runtime:ci -c 'test -w /app/data/web && test -w /app/model_cache/huggingface && test -x /usr/sbin/useradd'

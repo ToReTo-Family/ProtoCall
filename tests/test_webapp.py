@@ -1,4 +1,4 @@
-"""Web integration tests: no GPU, Ollama, SMTP or external services required."""
+"""Web integration tests: no GPU, Ollama or external services required."""
 import io
 import os
 import time
@@ -16,8 +16,7 @@ import uuid
 
 import webapp.db as database
 from webapp.api import app
-from webapp.models import Base, Job, Meeting, Message, PasswordReset, Revision, User
-from webapp.security import digest
+from webapp.models import Audit, Base, Job, Meeting, Message, Revision, User
 from webapp.settings import settings
 
 
@@ -98,25 +97,38 @@ def test_logout_invalidates_session():
     assert client.get("/api/auth/me").status_code == 401
 
 
-def test_password_reset_single_use_and_revokes_sessions(web_database):
-    client, user = account()
+def test_admin_changes_password_revokes_sessions_and_audits_without_secrets(web_database):
+    manager, admin_user = account('admin@example.com')
+    client, target = account()
     with web_database.begin() as db:
-        db.add(PasswordReset(user_id=user["id"], token_hash=digest("secret-reset"), expires=time.time()+60))
-    body = {"token":"secret-reset", "password":"newPassword123"}
-    assert client.post("/api/auth/reset", json=body).status_code == 200
-    assert client.post("/api/auth/reset", json=body).status_code == 422
-    assert client.get("/api/auth/me").status_code == 401
-    assert client.post("/api/auth/login", json={"email":user["email"],"password":"newPassword123"}).status_code == 200
-
-
-def test_forgot_does_not_disclose_accounts_or_tokens(web_database):
-    client, _ = account()
-    known=client.post("/api/auth/forgot",json={"email":"alice@example.com"})
-    unknown=client.post("/api/auth/forgot",json={"email":"missing@example.com"})
-    assert known.json() == unknown.json()
+        db.get(User, admin_user['id']).role = 'admin'
+    password = 'newPassword123'
+    response = manager.post('/api/admin/users/' + target['id'] + '/password', json={'password': password})
+    assert response.status_code == 200
+    assert client.get('/api/auth/me').status_code == 401
+    assert client.post('/api/auth/login', json={'email': target['email'], 'password': 'password123'}).status_code == 401
+    assert client.post('/api/auth/login', json={'email': target['email'], 'password': password}).status_code == 200
     with web_database() as db:
-        job = db.scalar(select(Job).where(Job.kind == "reset_email"))
-        assert job.payload == {}
+        entry = db.scalar(select(Audit).where(Audit.action == 'admin.password_changed'))
+        assert entry.user_id == admin_user['id']
+        assert entry.object_id == target['id']
+        assert password not in str(entry.details)
+        assert 'password' not in response.json()
+
+
+def test_normal_user_cannot_change_another_password_and_email_recovery_is_absent():
+    client, user = account()
+    assert client.post('/api/admin/users/' + user['id'] + '/password', json={'password': 'newPassword123'}).status_code == 403
+    assert client.post('/api/auth/forgot', json={'email': user['email']}).status_code == 404
+    assert client.post('/api/auth/reset', json={'token': 'old', 'password': 'newPassword123'}).status_code == 404
+
+
+def test_admin_password_policy(web_database):
+    manager, user = account()
+    with web_database.begin() as db:
+        db.get(User, user['id']).role = 'admin'
+    assert manager.post('/api/admin/users/' + user['id'] + '/password', json={'password': '12345678'}).status_code == 422
+    assert manager.get('/api/auth/me').status_code == 200
 
 
 def test_user_cannot_read_other_meetings_files_or_retry_jobs():
