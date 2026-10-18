@@ -159,6 +159,7 @@ def fact_metrics(reference: list[str], predicted: list[str]):
     hyps = {" ".join(x.lower().split()) for x in predicted}
     matched = len(refs & hyps)
     return {
+        "f1": 2 * matched / (len(refs) + len(hyps)) if refs or hyps else None,
         "recall": matched / len(refs) if refs else None,
         "precision": matched / len(hyps) if hyps else None,
         "missing": sorted(refs - hyps),
