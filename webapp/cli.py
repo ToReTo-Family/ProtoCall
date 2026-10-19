@@ -71,7 +71,7 @@ def main():
             with sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True) as old:
                 old.row_factory = sqlite3.Row
                 for item in old.execute("SELECT * FROM speakers"):
-                    speaker = Speaker(library_id=library.id, employee_id=item["employee_id"], name=item["full_name"], position=item["position"] or "", department=item["department"] or "")
+                    speaker = Speaker(library_id=library.id, owner_id=user.id, employee_id=item["employee_id"], name=item["full_name"], position=item["position"] or "", department=item["department"] or "")
                     db.add(speaker)
                     db.flush()
                     ids.append(speaker.id)

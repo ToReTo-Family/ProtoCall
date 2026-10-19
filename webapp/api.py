@@ -9,8 +9,8 @@ from sqlalchemy.exc import IntegrityError
 
 from webapp import schemas as s
 from webapp.db import SessionLocal, get_db
-from webapp.domain import add_revision, latest_revision, library_access, meeting_access, public, public_user, snapshot_preset, template_access
-from webapp.models import Audit, Job, Library, LoginSession, Meeting, Message, Preset, Revision, Sample, Speaker, StoredFile, Template, TranscriptRevision, User
+from webapp.domain import add_revision, latest_revision, library_access, library_speakers, meeting_access, public, public_user, snapshot_preset, speaker_access, template_access
+from webapp.models import Audit, Job, Library, LibrarySpeaker, LoginSession, Meeting, Message, Preset, Revision, Sample, Speaker, StoredFile, Template, TranscriptRevision, User
 from webapp.security import DUMMY_HASH, admin, audit, current_user, hasher, new_session, password_valid, rate_limit, revoke_sessions, verify_password
 from webapp.settings import settings
 from webapp.storage import AUDIO_EXTENSIONS, extract_template, file_path, store_upload
@@ -160,17 +160,15 @@ def grant_library(identifier: str, body: s.Grant, user=Depends(current_user), db
 def library_detail(identifier: str, user=Depends(current_user), db=Depends(get_db)):
     row = library_access(db, identifier, user)
     speakers = []
-    for speaker in db.scalars(select(Speaker).where(Speaker.library_id == identifier).order_by(Speaker.name)):
-        item = public(speaker)
-        item["samples"] = [public(x) for x in db.scalars(select(Sample).where(Sample.speaker_id == speaker.id))]
-        speakers.append(item)
+    for speaker in db.scalars(library_speakers(db, identifier).order_by(Speaker.name)):
+        speakers.append(speaker_detail(db, speaker, user))
     return {**public(row), "speakers": speakers, "presets": [public(x) for x in db.scalars(select(Preset).where(Preset.library_id == identifier))]}
 
 
 @app.post("/api/libraries/{identifier}/speakers")
 def add_speaker(identifier: str, body: s.SpeakerInput, user=Depends(current_user), db=Depends(get_db)):
     library_access(db, identifier, user, True)
-    row = Speaker(library_id=identifier, **body.model_dump())
+    row = Speaker(library_id=identifier, owner_id=user.id, **body.model_dump())
     db.add(row)
     db.flush()
     audit(db, user, "speaker.create", row.id)
@@ -178,11 +176,53 @@ def add_speaker(identifier: str, body: s.SpeakerInput, user=Depends(current_user
 
 
 def get_speaker(db, identifier, user):
-    row = db.get(Speaker, identifier)
-    if not row:
-        raise HTTPException(404, "Спикер не найден")
-    library_access(db, row.library_id, user, True)
-    return row
+    return speaker_access(db, identifier, user, write=True)
+
+
+def speaker_detail(db, row, user):
+    item = public(row)
+    item["shared"] = row.library_id is None
+    if row.library_id is None:
+        item["can_edit"] = user.role == "admin" or row.owner_id == user.id
+    else:
+        library = db.get(Library, row.library_id)
+        item["can_edit"] = user.role == "admin" or library.owner_id == user.id or library.grants.get(user.id) == "write"
+    item["samples"] = [public(x) for x in db.scalars(select(Sample).where(Sample.speaker_id == row.id))]
+    return item
+
+
+@app.get("/api/speakers")
+def shared_speakers(user=Depends(current_user), db=Depends(get_db)):
+    return [speaker_detail(db, row, user) for row in db.scalars(
+        select(Speaker).where(Speaker.library_id.is_(None)).order_by(Speaker.name))]
+
+
+@app.post("/api/speakers")
+def add_shared_speaker(body: s.SpeakerInput, user=Depends(current_user), db=Depends(get_db)):
+    row = Speaker(library_id=None, owner_id=user.id, **body.model_dump())
+    db.add(row)
+    db.flush()
+    audit(db, user, "speaker.shared_create", row.id)
+    return speaker_detail(db, row, user)
+
+
+def attach_shared_speakers(db, identifier, ids):
+    for speaker_id in set(ids):
+        speaker = db.get(Speaker, speaker_id)
+        if not speaker or speaker.library_id is not None or speaker.archived:
+            raise HTTPException(422, "Выберите активных спикеров из общего справочника")
+        if not db.get(LibrarySpeaker, (identifier, speaker_id)):
+            db.add(LibrarySpeaker(library_id=identifier, speaker_id=speaker_id))
+    db.flush()
+
+
+@app.post("/api/libraries/{identifier}/catalog-speakers")
+def select_shared_speakers(identifier: str, body: s.SpeakerSelection, user=Depends(current_user), db=Depends(get_db)):
+    db.scalar(select(Library).where(Library.id == identifier).with_for_update())
+    library_access(db, identifier, user, True)
+    attach_shared_speakers(db, identifier, body.speaker_ids)
+    audit(db, user, "library.speakers_attach", identifier, speaker_ids=body.speaker_ids)
+    return library_detail(identifier, user, db)
 
 
 @app.patch("/api/speakers/{identifier}")
@@ -237,10 +277,10 @@ def delete_sample(identifier: str, user=Depends(current_user), db=Depends(get_db
 
 
 def check_preset(db, library_id, body):
+    db.scalar(select(Library).where(Library.id == library_id).with_for_update())
     ids = set(body.speaker_ids)
-    found = set(db.scalars(select(Speaker.id).where(Speaker.library_id == library_id, Speaker.id.in_(ids), Speaker.archived.is_(False))))
-    if found != ids:
-        raise HTTPException(422, "Пресет содержит спикеров из другой базы или архива")
+    found = {row.id for row in db.scalars(library_speakers(db, library_id).where(Speaker.id.in_(ids), Speaker.archived.is_(False)))}
+    attach_shared_speakers(db, library_id, ids - found)
 
 
 @app.post("/api/libraries/{identifier}/presets")
@@ -284,7 +324,7 @@ def import_library(identifier: str, body: list[s.SpeakerInput], user=Depends(cur
     if len(body) > 1000:
         raise HTTPException(422, "Не более 1000 спикеров за импорт")
     for item in body:
-        db.add(Speaker(library_id=identifier, **item.model_dump()))
+        db.add(Speaker(library_id=identifier, owner_id=user.id, **item.model_dump()))
     audit(db, user, "library.import", identifier, count=len(body))
     return {"count": len(body)}
 
@@ -426,18 +466,26 @@ def approve(identifier: str, body: s.VersionInput, user=Depends(current_user), d
 @app.post("/api/meetings/{identifier}/chat")
 def chat(identifier: str, body: s.ChatInput, user=Depends(current_user), db=Depends(get_db)):
     row = meeting_access(db, identifier, user, True)
-    if not row.transcript or not row.current_version:
-        raise HTTPException(409, "Дождитесь черновика")
     rate_limit(db, "chat:" + user.id, 60, 3600)
     row = meeting_access(db, identifier, user, True)
     if db.scalar(select(Job.id).where(Job.meeting_id == row.id, Job.kind == "chat", Job.status.in_(["pending", "queued", "running"]))):
         raise HTTPException(409, "Дождитесь ответа на предыдущее сообщение")
-    instructions = ""
+    instructions, template_name, template_id = "", "", body.template_id
     if body.template_id:
         template = template_access(db, body.template_id, user)
+        if template.archived or template.kind != "content":
+            raise HTTPException(422, "Для чата выберите активный шаблон содержания")
         instructions = template.text
+        template_name = template.name
+    else:
+        previous = db.scalar(select(Message).where(Message.meeting_id == row.id, Message.role == "user")
+                             .order_by(Message.created.desc()).limit(1))
+        if previous:
+            instructions = previous.details.get("template_text", "")
+            template_name = previous.details.get("template_name", "")
+            template_id = previous.details.get("template_id")
     message = Message(meeting_id=row.id, author_id=user.id, role="user", text=body.text,
-                      base_version=row.current_version, details={"template_id": body.template_id, "template_text": instructions})
+                      base_version=row.current_version, details={"template_id": template_id, "template_text": instructions, "template_name": template_name})
     db.add(message)
     db.flush()
     job = enqueue(db, user, "chat", row.id, message_id=message.id, base_version=row.current_version, transcript_version=row.transcript_version)
@@ -535,8 +583,7 @@ def download_file(identifier: str, user=Depends(current_user), db=Depends(get_db
         sample = db.scalar(select(Sample).where(Sample.file_id == file.id))
         template = db.scalar(select(Template).where(Template.file_id == file.id, Template.shared.is_(True)))
         if sample:
-            speaker = db.get(Speaker, sample.speaker_id)
-            library_access(db, speaker.library_id, user)
+            speaker_access(db, sample.speaker_id, user)
             allowed = True
         elif template:
             allowed = True

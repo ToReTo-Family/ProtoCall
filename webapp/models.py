@@ -46,13 +46,20 @@ class Library(Record, Base):
 class Speaker(Record, Base):
     __tablename__ = "web_speakers"
     __table_args__ = (UniqueConstraint("library_id", "employee_id"),)
-    library_id: Mapped[str] = mapped_column(ForeignKey("web_libraries.id"), index=True)
+    library_id: Mapped[str | None] = mapped_column(ForeignKey("web_libraries.id"), index=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("web_users.id"), index=True)
     employee_id: Mapped[str] = mapped_column(String(100))
     name: Mapped[str] = mapped_column(String(200))
     position: Mapped[str] = mapped_column(String(200), default="")
     department: Mapped[str] = mapped_column(String(200), default="")
     note: Mapped[str] = mapped_column(Text, default="")
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class LibrarySpeaker(Base):
+    __tablename__ = "web_library_speakers"
+    library_id: Mapped[str] = mapped_column(ForeignKey("web_libraries.id"), primary_key=True)
+    speaker_id: Mapped[str] = mapped_column(ForeignKey("web_speakers.id"), primary_key=True)
 
 
 class StoredFile(Record, Base):

@@ -61,6 +61,10 @@ class PresetInput(LibraryInput):
     base_version: int | None = None
 
 
+class SpeakerSelection(Input):
+    speaker_ids: list[str] = Field(min_length=1, max_length=1000)
+
+
 class RevisionInput(Input):
     text: str = Field(min_length=1, max_length=200000)
     base_version: int

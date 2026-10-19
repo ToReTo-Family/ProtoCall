@@ -33,3 +33,17 @@ nav button,.nav-item{font-size:14px}.tabs button{font-size:14px}.tabs button.act
 ::selection{background:var(--accent);color:var(--on-accent)}
 @media(max-width:650px){.search{min-width:0}.search input{width:100%;min-width:0}.section-heading>.row{flex-wrap:wrap}.stats{grid-template-columns:1fr}.stats>div{flex-direction:row;align-items:center}.stats small{font-size:12px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+.password-field{position:relative;display:block}.password-field input{padding-right:48px}
+.password-toggle{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:36px;height:36px;display:grid;place-items:center;border-radius:6px;color:var(--muted)}
+.password-toggle:hover{background:var(--hover);color:var(--ink)}.field-input{display:block}
+.file-drop{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:142px;padding:18px 14px;border:2px dashed var(--control-line);border-radius:10px;background:var(--hover);text-align:center;cursor:pointer;color:var(--accent);overflow:hidden}
+.file-drop input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.file-drop strong{font-size:13px;line-height:1.5;max-width:100%;overflow-wrap:anywhere}
+.file-drop span{font-size:12px;line-height:1.5;color:var(--muted)}.file-drop small{font-size:10px}
+.file-drop.dragging,.file-drop:focus-within{background:var(--soft);border-color:var(--accent);box-shadow:0 0 0 3px var(--soft)}
+.file-drop.disabled{opacity:.65;cursor:wait}.file-drop-wrap>button{font-size:12px;margin-top:7px}
+.chat-compose{flex-shrink:0}.chat-compose textarea{min-height:92px;max-height:180px;resize:vertical;font-size:13px;line-height:1.6}
+.chat-compose .chat-hint{font-size:12px;line-height:1.5;margin:5px 0 12px}.chat-messages{min-height:120px}
+.chat-panel{height:min(960px,calc(100vh - 40px));min-height:720px}.settings-tabs{padding:0;margin-bottom:24px}
+@media(max-width:900px){.chat-panel{height:850px;min-height:720px}.file-drop{min-height:150px}}

@@ -16,7 +16,7 @@ import uuid
 
 import webapp.db as database
 from webapp.api import app
-from webapp.models import Audit, Base, Job, Meeting, Message, Revision, User
+from webapp.models import Audit, Base, Job, LibrarySpeaker, Meeting, Message, Revision, Sample, User
 from webapp.settings import settings
 
 
@@ -348,3 +348,152 @@ def test_proposal_from_old_transcript_cannot_be_applied(web_database):
     response = client.post('/api/meetings/' + row['id'] + '/revisions',
                            json={'text': 'Suggested text', 'base_version': 1, 'message_id': message_id})
     assert response.status_code == 409
+
+
+def test_shared_catalog_permissions_samples_and_admin(web_database):
+    alice, owner = account()
+    bob, other = account('bob@example.com')
+    body = {'employee_id': 'common-1', 'name': 'Общий спикер'}
+    response = alice.post('/api/speakers', json=body)
+    assert response.status_code == 200, response.text
+    speaker = response.json()
+    assert speaker['owner_id'] == owner['id'] and speaker['can_edit']
+    assert bob.get('/api/speakers').json()[0]['can_edit'] is False
+    sample = alice.post('/api/speakers/' + speaker['id'] + '/samples',
+                        files={'file': ('voice.wav', b'voice fixture')}).json()
+    assert bob.get('/api/files/' + sample['file_id']).content == b'voice fixture'
+    assert bob.patch('/api/speakers/' + speaker['id'], json=body).status_code == 403
+    assert bob.post('/api/speakers/' + speaker['id'] + '/samples',
+                    files={'file': ('other.wav', b'voice')}).status_code == 403
+    assert bob.patch('/api/samples/' + sample['id'], json={'active': False}).status_code == 403
+    assert bob.delete('/api/samples/' + sample['id']).status_code == 403
+    with web_database.begin() as db:
+        db.get(User, other['id']).role = 'admin'
+    assert bob.patch('/api/speakers/' + speaker['id'], json={**body, 'name': 'Исправлено'}).status_code == 200
+    assert bob.patch('/api/samples/' + sample['id'], json={'active': False}).status_code == 200
+
+
+def test_shared_speakers_reused_in_libraries_presets_and_snapshots(web_database):
+    alice, _ = account()
+    bob, _ = account('bob@example.com')
+    speaker = alice.post('/api/speakers', json={'employee_id': 'common-1', 'name': 'Общий'}).json()
+    sample = alice.post('/api/speakers/' + speaker['id'] + '/samples', files={'file': ('voice.wav', b'audio')}).json()
+    with web_database.begin() as db:
+        db.get(Sample, sample['id']).status = 'ready'
+        db.get(Sample, sample['id']).duration = 100
+    for name in ('A', 'B'):
+        library = bob.post('/api/libraries', json={'name': name}).json()
+        url = '/api/libraries/' + library['id']
+        preset = bob.post(url + '/presets', json={'name': 'Состав', 'speaker_ids': [speaker['id']]}).json()
+        detail = bob.get(url).json()
+        assert detail['speakers'][0]['id'] == speaker['id']
+        assert detail['speakers'][0]['samples'][0]['file_id'] == sample['file_id']
+        assert detail['speakers'][0]['can_edit'] is False
+        # Repeated selection is idempotent and never copies samples or files.
+        assert bob.post(url + '/catalog-speakers', json={'speaker_ids': [speaker['id'], speaker['id']]}).status_code == 200
+        result = bob.post('/api/meetings', data={'title': name, 'meeting_date': '2026-10-19',
+                          'meeting_number': '1', 'preset_id': preset['id']}, files={'file': ('m.wav', b'meeting')})
+        assert result.status_code == 200, result.text
+        snapshot = result.json()['preset_snapshot']['speakers'][0]
+        assert snapshot['samples'][0]['file_id'] == sample['file_id']
+        assert snapshot['name'] == 'Общий'
+    with web_database() as db:
+        assert len(list(db.scalars(select(Sample)))) == 1
+        assert len(list(db.scalars(select(LibrarySpeaker)))) == 2
+
+
+def test_catalog_selection_respects_library_grants_and_rejects_private_speakers():
+    alice, _ = account()
+    bob, _ = account('bob@example.com')
+    library = alice.post('/api/libraries', json={'name': 'Личная'}).json()
+    private = alice.post('/api/libraries/' + library['id'] + '/speakers', json={'name': 'Личный', 'employee_id': '1'}).json()
+    shared = alice.post('/api/speakers', json={'name': 'Общий', 'employee_id': '2'}).json()
+    assert all(s['id'] != private['id'] for s in bob.get('/api/speakers').json())
+    alice.post('/api/libraries/' + library['id'] + '/grants', json={'email': 'bob@example.com', 'permission': 'read'})
+    assert bob.post('/api/libraries/' + library['id'] + '/catalog-speakers', json={'speaker_ids': [shared['id']]}).status_code == 404
+    target = bob.post('/api/libraries', json={'name': 'Другая'}).json()
+    url = '/api/libraries/' + target['id']
+    assert bob.post(url + '/catalog-speakers', json={'speaker_ids': [shared['id'], private['id']]}).status_code == 422
+    assert bob.get(url).json()['speakers'] == []
+    alice.patch('/api/speakers/' + shared['id'], json={'name': 'Общий', 'employee_id': '2', 'archived': True})
+    assert bob.post(url + '/presets', json={'name': 'Состав', 'speaker_ids': [shared['id']]}).status_code == 422
+
+
+def test_template_chat_before_draft_and_followup_after_processing(web_database, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    import webapp.tasks as tasks
+    calls = []
+    def respond(**kwargs):
+        calls.append(kwargs['messages'])
+        return {'message': {'content': json.dumps({'answer': 'Уточните состав разделов', 'proposed_document': 'Предложенный текст', 'citations': []})}}
+    monkeypatch.setattr(tasks, 'SharedOllamaClient', lambda **kwargs: SimpleNamespace(chat=respond))
+    client, _ = account()
+    row = meeting(client)
+    template = client.post('/api/templates', data={'name': 'План', 'kind': 'content'},
+                           files={'file': ('plan.md', 'Решения и поручения'.encode())}).json()
+    url = '/api/meetings/' + row['id']
+    first = client.post(url + '/chat', json={'text': 'Сделай кратко, добавь ответственных', 'template_id': template['id']})
+    assert first.status_code == 200, first.text
+    assert client.post(url + '/chat', json={'text': 'Повтор'}).status_code == 409
+    tasks.run_job(first.json()['id'])
+    saved = client.get(url).json()
+    assert saved['stage'] == 'queued' and saved['current_version'] == 0
+    assert saved['messages'][-1]['text'] == 'Уточните состав разделов'
+    assert saved['messages'][-1]['proposal'] is None
+    assert 'Решения и поручения' in calls[0][-1]['content']
+    assert 'Сделай кратко, добавь ответственных' in calls[0][-1]['content']
+    seed_draft(web_database, row)
+    second = client.post(url + '/chat', json={'text': 'Теперь примени требования к протоколу'})
+    assert second.status_code == 200, second.text
+    tasks.run_job(second.json()['id'])
+    assert 'Решения и поручения' in calls[1][-1]['content']
+    assert any('Сделай кратко' in message['content'] for message in calls[1][:-1])
+    assert 'Согласован план' in calls[1][-1]['content']
+
+
+def test_chat_dispatches_to_cpu_while_pipeline_stays_on_gpu(web_database, monkeypatch):
+    import webapp.tasks as tasks
+    client, _ = account()
+    row = meeting(client)
+    chat = client.post('/api/meetings/' + row['id'] + '/chat', json={'text': 'Обсудим шаблон'}).json()
+    sent = {}
+    monkeypatch.setattr(tasks.run_job, 'apply_async', lambda args, queue: sent.update({args[0]: queue}))
+    tasks.dispatch()
+    assert sent[chat['id']] == 'cpu'
+    with web_database() as db:
+        pipeline = db.scalar(select(Job).where(Job.meeting_id == row['id'], Job.kind == 'pipeline'))
+        assert sent[pipeline.id] == 'gpu'
+
+
+def test_shared_speaker_migration_preserves_existing_cards(tmp_path):
+    import subprocess
+    import sys
+    path = tmp_path / 'existing.db'
+    environment = {**os.environ, 'DATABASE_URL': 'sqlite:///' + path.as_posix()}
+    def migrate(revision):
+        result = subprocess.run([sys.executable, '-m', 'alembic', 'upgrade', revision],
+                                env=environment, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+    migrate('0002_admin_passwords')
+    engine = create_engine(environment['DATABASE_URL'])
+    with engine.begin() as db:
+        db.execute(text("INSERT INTO web_users (id, created, email, name, password_hash, role, active, theme) VALUES ('old-user', 1, 'old@example.com', 'Old', 'hash', 'user', true, 'light')"))
+        db.execute(text("INSERT INTO web_libraries (id, created, owner_id, name, description, archived, grants) VALUES ('old-library', 1, 'old-user', 'Old library', '', false, '{}')"))
+        db.execute(text("INSERT INTO web_speakers (id, created, library_id, employee_id, name, position, department, note, archived) VALUES ('old-speaker', 1, 'old-library', '001', 'Existing', '', '', '', false)"))
+    migrate('head')
+    with engine.connect() as db:
+        row = db.execute(text("SELECT name, owner_id, library_id FROM web_speakers WHERE id = 'old-speaker'")).one()
+        assert tuple(row) == ('Existing', 'old-user', 'old-library')
+    engine.dispose()
+
+
+def test_chat_rejects_word_and_archived_templates(web_database):
+    client, _ = account()
+    row = meeting(client)
+    for kind in ('word', 'content'):
+        upload = ('word.docx', docx_bytes('{{ protocol_text }}')) if kind == 'word' else ('plan.md', b'Plan')
+        template = client.post('/api/templates', data={'name': kind, 'kind': kind}, files={'file': upload}).json()
+        if kind == 'content':
+            client.patch('/api/templates/' + template['id'], json={'active': False})
+        assert client.post('/api/meetings/' + row['id'] + '/chat', json={'text': 'Правки', 'template_id': template['id']}).status_code == 422

@@ -1,7 +1,7 @@
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
-from webapp.models import Library, Meeting, Preset, Revision, Sample, Speaker, StoredFile, Template
+from webapp.models import Library, LibrarySpeaker, Meeting, Preset, Revision, Sample, Speaker, StoredFile, Template
 from webapp.security import audit
 
 
@@ -40,6 +40,23 @@ def template_access(db, identifier, user):
     return row
 
 
+def library_speakers(db, identifier):
+    linked = select(LibrarySpeaker.speaker_id).where(LibrarySpeaker.library_id == identifier)
+    return select(Speaker).where(or_(Speaker.library_id == identifier, Speaker.id.in_(linked)))
+
+
+def speaker_access(db, identifier, user, write=False):
+    row = db.get(Speaker, identifier)
+    if not row:
+        raise HTTPException(404, "Спикер не найден")
+    if row.library_id is None:
+        if write and row.owner_id != user.id and user.role != "admin":
+            raise HTTPException(403, "Общего спикера редактирует его автор или администратор")
+    else:
+        library_access(db, row.library_id, user, write)
+    return row
+
+
 def snapshot_preset(db, identifier, user):
     if not identifier:
         return {"speakers": []}
@@ -52,7 +69,10 @@ def snapshot_preset(db, identifier, user):
     speakers = []
     for speaker_id in preset.speaker_ids:
         speaker = db.get(Speaker, speaker_id)
-        if not speaker or speaker.archived or speaker.library_id != library.id:
+        if not speaker or speaker.archived or not (
+            speaker.library_id == library.id or
+            (speaker.library_id is None and db.get(LibrarySpeaker, (library.id, speaker.id)))
+        ):
             continue
         samples = []
         for sample in db.scalars(select(Sample).where(Sample.speaker_id == speaker.id, Sample.active.is_(True), Sample.status == "ready")):

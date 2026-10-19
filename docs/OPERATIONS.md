@@ -15,7 +15,7 @@
 | -------------- | -------------------------------------------------------------------------------------------------- | ------------------------ |
 | `web`        | Nginx, собранный React-интерфейс, проксирование `/api`            | `protocall-web:local`  |
 | `api`        | FastAPI: пользователи, совещания, файлы, задания                  | `protocall-api:local`  |
-| `worker-cpu` | Celery CPU-очередь, экспорт документов и диспетчеризация   | `protocall-api:local`  |
+| `worker-cpu` | Celery CPU-очередь, чат с Ollama, экспорт и диспетчеризация | `protocall-api:local`  |
 | `worker-gpu` | ASR, диаризация, идентификация, LLM и голосовые образцы    | `protocall-ml:local`   |
 | `scheduler`  | Celery Beat: периодический запуск диспетчера заданий           | `protocall-api:local`  |
 | `migrate`    | Однократное обновление схемы БД через Alembic                     | `protocall-api:local`  |
@@ -65,6 +65,16 @@ docker compose --env-file .env.web logs --tail=100 api worker-gpu
 React или Python простой `restart` новый код не подхватит. Поведение подтверждено
 документацией Docker: [restart](https://docs.docker.com/reference/cli/docker/compose/restart/),
 [up](https://docs.docker.com/reference/cli/docker/compose/up/).
+
+Для обычного перезапуска без изменения кода, образов и окружения:
+
+```bash
+docker compose --env-file .env.web restart api worker-cpu scheduler worker-gpu web
+docker compose --env-file .env.web ps
+```
+
+После изменения исходников используйте build/up из разделов ниже. После изменения
+схемы БД сначала выполните порядок из раздела «Миграции».
 
 ## Обновить только интерфейс
 
@@ -133,6 +143,7 @@ CPU-worker, scheduler и миграций; база с extra `ml` для GPU-wor
 ```bash
 git pull --ff-only origin protocall
 docker compose --env-file .env.web build api worker-gpu
+docker compose --env-file .env.web stop api worker-cpu scheduler worker-gpu
 docker compose --env-file .env.web run --rm --no-deps migrate
 docker compose --env-file .env.web up -d --no-deps api worker-cpu scheduler worker-gpu
 ```
@@ -173,18 +184,73 @@ docker compose --env-file .env.web up -d --no-deps --force-recreate worker-gpu
 
 ## Миграции
 
-Для текущих изменений оформления и лаборатории новая миграция не требуется.
-Если в будущем меняется схема:
+Общий справочник спикеров требует миграции `0003_shared_speakers`.
+Она сохраняет существующие базы, карточки и образцы, добавляет владельцев
+спикеров и связи для использования общих карточек в нескольких базах.
+Перед обновлением дождитесь завершения обработки и сделайте резервную копию.
+Из корня проекта на Linux-сервере:
 
 ```bash
-# Сначала резервная копия БД и проверка совместимости миграции.
-docker compose --env-file .env.web build api
+git pull --ff-only origin protocall
+docker compose --env-file .env.web build api worker-gpu web
+# Остановить Python-сервисы, чтобы старый код не писал в новую схему.
+docker compose --env-file .env.web stop api worker-cpu scheduler worker-gpu
 docker compose --env-file .env.web run --rm --no-deps migrate
-docker compose --env-file .env.web up -d --no-deps api worker-cpu scheduler
+docker compose --env-file .env.web up -d --no-deps api worker-cpu scheduler worker-gpu web
+docker compose --env-file .env.web ps
+docker compose --env-file .env.web logs --tail=100 migrate api worker-cpu worker-gpu
 ```
 
-Если затронут ML-код, также собрать и обновить `worker-gpu`. Одноразовый `run`
-создаёт отдельный контейнер: [документация Docker](https://docs.docker.com/reference/cli/docker/compose/run/).
+PostgreSQL и Redis при обновлении существующего стека должны уже работать;
+для первого запуска следуйте [WEB_DEPLOYMENT.md](WEB_DEPLOYMENT.md).
+Одноразовый `run` создаёт отдельный контейнер:
+[документация Docker](https://docs.docker.com/reference/cli/docker/compose/run/).
+
+После обновления общий справочник открывается через «Базы спикеров → Общая база
+спикеров». Пользователь добавляет и редактирует свои карточки и образцы,
+администратор может изменять любые. Общих спикеров можно подключать к нескольким
+базам и выбирать прямо в пресетах. Администрирование находится в
+«Настройки → Администрирование» и доступно только администратору.
+
+Чат доступен сразу после создания совещания: перетащите DOCX/TXT/MD в большую
+зону загрузки и введите требования в поле сообщения. Файл и запрос отправляются
+вместе. До окончания обработки можно обсуждать шаблон; после обработки —
+уточнять факты и предлагать правки к протоколу. Последующие вопросы сохраняют
+последний шаблон. Задания чата выполняются CPU-worker через внешнюю Ollama;
+сами ML-этапы остаются в GPU-очереди. Правки документа применяются кнопкой.
+
+## Запустить тестовый режим и увидеть метрики
+
+Лаборатория работает отдельным Compose-проектом и не требует перезапуска
+рабочего приложения. При изменении исходников достаточно пересобрать её образ:
+
+```bash
+docker compose -f docker-compose.lab.yml build lab
+docker compose -f docker-compose.lab.yml run --rm lab --help
+docker compose -f docker-compose.lab.yml run --rm lab run --split validation
+```
+
+До первого прогона подготовьте `experiments/dataset.json`, `gallery.json`, аудио
+и эталонную разметку по [TRAINING_MODE.md](TRAINING_MODE.md). `init` выполняйте
+только для нового пустого каталога; существующие эксперименты переинициализировать
+не нужно. Каждый `run --rm` создаёт новый одноразовый контейнер, поэтому отдельная
+команда `restart lab` не требуется.
+
+В конце прогона выводится `/lab/runs/RUN_ID`. На хосте результаты доступны в
+`experiments/runs/RUN_ID/`; в `evaluation.json` каждой записи находятся WER/CER,
+DER и метрики идентификации, если они поддержаны эталоном, а в `manifest.json` —
+время этапов. Просмотр отчёта и калибровка:
+
+```bash
+# Вместо RUN_ID укажите имя каталога завершённого прогона.
+docker compose -f docker-compose.lab.yml run --rm lab compare --runs RUN_ID
+docker compose -f docker-compose.lab.yml run --rm lab calibrate --run RUN_ID
+```
+
+`compare` печатает метрики по записям и сохраняет JSON в `experiments/reports/`.
+Для `calibrate` нужны истинные и ложные пары в validation-наборе; test-набор для
+подбора порога не используется. Без эталонной разметки сохраняются результаты и
+время, но качество не вычисляется. На общей GPU выделяйте окно без рабочих заданий.
 
 ## Резервная копия и откат
 
