@@ -50,5 +50,4 @@ data/web/
 backups/
 experiments/
 !frontend/package-lock.json
-!requirements-web.lock
 !uv.lock

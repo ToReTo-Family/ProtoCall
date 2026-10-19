@@ -44,7 +44,7 @@ def diagnose(config, *, client=None, probe=False):
             raise RuntimeError(
                 "Missing: "
                 + ", ".join(missing)
-                + "; run uv sync --extra ml --group dev"
+                + "; run uv sync --locked --extra ml --group dev"
             )
         return names
 

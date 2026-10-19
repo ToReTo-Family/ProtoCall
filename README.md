@@ -21,7 +21,10 @@ Docker Compose запускайте на самом сервере через SS
 и переноса без GitHub-доступа с сервера указан в начале инструкции.
 
 Корневой `docker-compose.yml` теперь запускает веб-стек. Исходные зависимости
-`pyproject.toml` и `uv.lock` сохранены; дополнительные — в `requirements-web.txt`.
+всех Python-сервисов описаны в `pyproject.toml` и закреплены в `uv.lock`.
+API, CPU-worker, scheduler и миграции устанавливают базовые зависимости;
+GPU-worker и лаборатория дополнительно устанавливают extra `ml`. Группа `dev`
+нужна для разработки и CI, в Docker-образы приложения она не входит.
 Серверный `.env` с `HF_TOKEN` и `HF_ENDPOINT` сохраняется. Веб-настройки задаются
 отдельно в `.env.web`. CLI ниже продолжает работать самостоятельно.
 
@@ -106,11 +109,11 @@ vector = model.encode(
 
 ## Установка и первая проверка
 
-На Ubuntu клонируйте репозиторий из GitHub, перейдите в его корень. Требуются Python 3.11–3.14, uv, Ollama и
+На Ubuntu клонируйте репозиторий из GitHub, перейдите в его корень. Требуются Python 3.11–3.12 (в контейнерах 3.12), uv 0.12.23, Ollama и
 доступ к Hugging Face для первой загрузки Python-весов:
 
 ```sh
-uv sync --extra ml --group dev
+uv sync --locked --extra ml --group dev
 ```
 
 Используйте uv для установки зависимостей из lockfile. Для `diarizationlm==0.1.5`
@@ -118,14 +121,28 @@ uv sync --extra ml --group dev
 неиспользуемых обучающих TensorFlow-зависимостей.
 `python-docx` обеспечивает импорт `docx`;
 устаревший одноимённый пакет `docx` удалён из зависимостей. Для запуска без
-пересчёта lockfile используйте `uv run --frozen`. Весов в Git нет.
+пересчёта lockfile после установки используйте `uv run --no-sync`. Команды CLI
+ниже выполняются после установки extra `ml`.
+Весов в Git нет. Lockfile предназначен для Linux; нативная установка ML на Windows
+не поддерживается этой конфигурацией.
+
+Для разработки веб-части без PyTorch на Linux:
+
+```sh
+uv sync --locked --group dev
+uv run --no-sync pytest tests/test_webapp.py tests/test_shared_ollama.py -q
+```
+
+В Docker установка выполняется только при сборке, а команды запуска используют
+готовую `.venv` через `PATH`. Слои зависимостей отделены от исходников, кэш uv
+сохраняется BuildKit. Подробнее об обновлении — в [инструкции](docs/OPERATIONS.md).
 
 Сохранены ваши настройки CUDA. Проверьте GPU и согласованные CUDA-сборки
 PyTorch/torchaudio:
 
 ```sh
 nvidia-smi
-uv run --frozen python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"
+uv run --no-sync python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"
 ```
 
 Выбирайте сборку под ОС и драйвер по
@@ -187,10 +204,10 @@ Ollama должен слушать доступный интерфейс. Для
 Подготовьте шаблон, затем проверяйте последовательно:
 
 ```sh
-uv run --frozen generate-template --source data/templates/protocall_template.docx
-uv run --frozen diagnose-server --config pipeline.yaml --output data/processed/server-check.json
-uv run --frozen prepare-models --config pipeline.yaml
-uv run --frozen diagnose-server --config pipeline.yaml --probe
+uv run --no-sync generate-template --source data/templates/protocall_template.docx
+uv run --no-sync diagnose-server --config pipeline.yaml --output data/processed/server-check.json
+uv run --no-sync prepare-models --config pipeline.yaml
+uv run --no-sync diagnose-server --config pipeline.yaml --probe
 ```
 
 Без `--source` создаётся общий DOCX. Конвертация заполненного корпоративного
@@ -241,7 +258,7 @@ pyannote с зависимыми весами и проверяет audio encode
 Скрипты БД вызывают его автоматически. Начать можно со статистики:
 
 ```bash
-uv run --frozen db-tools stats
+uv run --no-sync db-tools stats
 ```
 
 Если БД ещё нет, команда создаст её с пустыми таблицами.
@@ -287,7 +304,7 @@ storage:
 ### `add-speaker`: добавить сотрудника с эталонами
 
 ```bash
-uv run --frozen add-speaker \
+uv run --no-sync add-speaker \
   --employee-id EMP001 \
   --full-name "Иванов Иван Иванович" \
   --position "Инженер" \
@@ -298,7 +315,7 @@ uv run --frozen add-speaker \
 Или передайте папку:
 
 ```bash
-uv run --frozen add-speaker --employee-id EMP002 --full-name "Петров Пётр Петрович" --audio-dir data/raw/voices/petrov
+uv run --no-sync add-speaker --employee-id EMP002 --full-name "Петров Пётр Петрович" --audio-dir data/raw/voices/petrov
 ```
 
 Скрипт проверяет источники и данные сотрудника, создаёт профиль, приводит
@@ -311,9 +328,9 @@ uv run --frozen add-speaker --employee-id EMP002 --full-name "Петров Пё�
 ### `speaker-info`: посмотреть базу и найти человека
 
 ```bash
-uv run --frozen speaker-info list
-uv run --frozen speaker-info show EMP001
-uv run --frozen speaker-info search Иванов
+uv run --no-sync speaker-info list
+uv run --no-sync speaker-info show EMP001
+uv run --no-sync speaker-info search Иванов
 ```
 
 `list` выводит сотрудников, `show` — профиль и сведения об активных образцах,
@@ -323,11 +340,11 @@ uv run --frozen speaker-info search Иванов
 ### `sample-manager`: добавить и отключить образцы
 
 ```bash
-uv run --frozen sample-manager add EMP001 --audio data/raw/voices/ivanov_new.wav --recorded-at 2026-10-07
-uv run --frozen sample-manager list EMP001
-uv run --frozen sample-manager list EMP001 --all
-uv run --frozen sample-manager deactivate 1
-uv run --frozen sample-manager activate 1
+uv run --no-sync sample-manager add EMP001 --audio data/raw/voices/ivanov_new.wav --recorded-at 2026-10-07
+uv run --no-sync sample-manager list EMP001
+uv run --no-sync sample-manager list EMP001 --all
+uv run --no-sync sample-manager deactivate 1
+uv run --no-sync sample-manager activate 1
 ```
 
 `add` требует существующий профиль и создаёт ещё один объединённый образец;
@@ -342,9 +359,9 @@ uv run --frozen sample-manager activate 1
 ### `edit-speaker` и `delete-speaker`
 
 ```bash
-uv run --frozen edit-speaker EMP001 --position "Главный инженер" --department "Технический отдел"
-uv run --frozen edit-speaker EMP001 --full-name "Иванов Иван Иванович"
-uv run --frozen delete-speaker EMP002
+uv run --no-sync edit-speaker EMP001 --position "Главный инженер" --department "Технический отдел"
+uv run --no-sync edit-speaker EMP001 --full-name "Иванов Иван Иванович"
+uv run --no-sync delete-speaker EMP002
 ```
 
 Редактирование меняет переданные поля профиля. Удаление запрашивает подтверждение
@@ -355,9 +372,9 @@ uv run --frozen delete-speaker EMP002
 
 ```bash
 mkdir -p data/processed
-uv run --frozen db-tools stats
-uv run --frozen db-tools export --format json --output data/processed/speakers.json
-uv run --frozen db-tools export --format csv --output data/processed/speakers.csv
+uv run --no-sync db-tools stats
+uv run --no-sync db-tools export --format json --output data/processed/speakers.json
+uv run --no-sync db-tools export --format csv --output data/processed/speakers.csv
 ```
 
 Статистика показывает количество сотрудников/образцов и общую длительность.
@@ -390,7 +407,7 @@ ASR не определяет сотрудника и не пишет прото
 Отдельный запуск:
 
 ```bash
-uv run --frozen pipeline-stage --config pipeline.yaml transcribe --input data/raw/meeting.wav --output data/processed/asr.json
+uv run --no-sync pipeline-stage --config pipeline.yaml transcribe --input data/raw/meeting.wav --output data/processed/asr.json
 ```
 
 ### 3. Диаризация и совмещение — `diarization_service.py`
@@ -501,8 +518,8 @@ diarization_lm:
 Отдельный запуск по сохранённой стенограмме:
 
 ```bash
-uv run --frozen pipeline-stage --config pipeline.yaml refine --input RUN/transcript_before_refinement.json --output data/processed/refined.json
-uv run --frozen pipeline-stage --config pipeline.yaml summarize --input data/processed/refined.json --output data/processed/summary.json
+uv run --no-sync pipeline-stage --config pipeline.yaml refine --input RUN/transcript_before_refinement.json --output data/processed/refined.json
+uv run --no-sync pipeline-stage --config pipeline.yaml summarize --input data/processed/refined.json --output data/processed/summary.json
 ```
 
 Замените `RUN` каталогом запуска. Вход refine — именованный `MeetingTranscript`,
@@ -559,26 +576,26 @@ Qwen получает реплики с временем и именами. SYST
 
 ```bash
 # Установка окружения после получения кода из GitHub.
-uv sync --extra ml --group dev
+uv sync --locked --extra ml --group dev
 
 # Проверка зарегистрированных сотрудников и голосовых образцов.
-uv run --frozen db-tools stats
-uv run --frozen speaker-info list
-uv run --frozen speaker-info show EMP001
-uv run --frozen sample-manager list EMP001
+uv run --no-sync db-tools stats
+uv run --no-sync speaker-info list
+uv run --no-sync speaker-info show EMP001
+uv run --no-sync sample-manager list EMP001
 
 # Если рабочий DOCX ещё не подготовлен — создайте его из корпоративного примера.
-uv run --frozen generate-template --source data/templates/protocall_template.docx
+uv run --no-sync generate-template --source data/templates/protocall_template.docx
 
 # Проверка окружения и моделей Ollama; HF_TOKEN читается из корневого .env.
-uv run --frozen diagnose-server --config pipeline.yaml
+uv run --no-sync diagnose-server --config pipeline.yaml
 
 # Первичная загрузка Python-моделей и реальная проверка текстовых API на сервере.
-uv run --frozen prepare-models --config pipeline.yaml
-uv run --frozen diagnose-server --config pipeline.yaml --probe
+uv run --no-sync prepare-models --config pipeline.yaml
+uv run --no-sync diagnose-server --config pipeline.yaml --probe
 
 # Полная обработка совещания.
-uv run --frozen process-meeting \
+uv run --no-sync process-meeting \
   --config pipeline.yaml \
   --audio data/raw/meeting.wav \
   --date 07.10.2026 \
@@ -621,9 +638,9 @@ uv run --frozen process-meeting \
 Замените `RUN` ниже на каталог настоящего запуска. `--config` задаётся перед этапом:
 
 ```sh
-uv run --frozen pipeline-stage --config pipeline.yaml transcribe --input data/raw/meeting.wav --output data/processed/asr.json
-uv run --frozen pipeline-stage --config pipeline.yaml summarize --input RUN/transcript.json --output data/processed/summary.json
-uv run --frozen pipeline-stage --config pipeline.yaml document --input RUN/protocol.json --output data/processed/regenerated
+uv run --no-sync pipeline-stage --config pipeline.yaml transcribe --input data/raw/meeting.wav --output data/processed/asr.json
+uv run --no-sync pipeline-stage --config pipeline.yaml summarize --input RUN/transcript.json --output data/processed/summary.json
+uv run --no-sync pipeline-stage --config pipeline.yaml document --input RUN/protocol.json --output data/processed/regenerated
 ```
 
 У `document` output — каталог, у остальных — файл JSON. LLM-артефакты сохраняются
@@ -638,10 +655,10 @@ uv run --frozen pipeline-stage --config pipeline.yaml document --input RUN/proto
 
 ```bash
 RUN="data/processed/meetings/вставьте_UUID_вашего_запуска"
-uv run --frozen python -m json.tool "$RUN/manifest.json"
-uv run --frozen python -m json.tool "$RUN/identities.json"
+uv run --no-sync python -m json.tool "$RUN/manifest.json"
+uv run --no-sync python -m json.tool "$RUN/identities.json"
 less "$RUN/transcript.txt"
-uv run --frozen python -m json.tool "$RUN/summary.json"
+uv run --no-sync python -m json.tool "$RUN/summary.json"
 ```
 
 Проверяйте последовательно:
@@ -815,7 +832,7 @@ similarity = float(np.dot(a.vector, b.vector))
 Это пример формата, не готовые измерения. Выполните:
 
 ```sh
-uv run --frozen calibrate-speakers --trials trials.json --output data/processed/calibration.json
+uv run --no-sync calibrate-speakers --trials trials.json --output data/processed/calibration.json
 ```
 
 Команда выбирает минимум balanced error, затем FAR; обучения нет. Перенесите
@@ -837,7 +854,7 @@ uv run --frozen calibrate-speakers --trials trials.json --output data/processed/
 ID сотрудников SQLite **в виде строк**, не табельные номера; неизвестный — null.
 
 ```sh
-uv run --frozen evaluate-meeting --run RUN --reference reference.json
+uv run --no-sync evaluate-meeting --run RUN --reference reference.json
 ```
 
 `RUN/evaluation.json` содержит WER/CER, DER до и после текстовой коррекции, identification accuracy/FAR/FRR,
@@ -864,7 +881,7 @@ uv run --frozen evaluate-meeting --run RUN --reference reference.json
 Подготовка размеченного датасета:
 
 ```sh
-uv run --frozen python -m source.preprocessed.unification_dataset
+uv run --no-sync python -m source.preprocessed.unification_dataset
 ```
 
 Входной формат описан в модуле, вход — config.RZD_LABELING_DIR, результат —

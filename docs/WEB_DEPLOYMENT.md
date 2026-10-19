@@ -235,9 +235,26 @@ docker compose --env-file .env.web build api worker-gpu web
 | `protocall-ml:local`  | Python 3.12, CUDA 12.4/cuDNN, исходное ML-окружение и веб-адаптер |
 | `protocall-web:local` | React/TypeScript frontend и Nginx                                                            |
 
-Оригинальные версии ML устанавливаются через `uv sync --frozen`. Новые пакеты
-добавляются с ограничениями на все исходные установленные версии. Веса моделей
-в Docker image и build context не включаются.
+Все Python-зависимости устанавливаются uv 0.12.23 из `pyproject.toml` и `uv.lock`
+с флагом `--locked`: несогласованные файлы останавливают сборку. API, CPU-worker,
+scheduler и миграции используют базовые зависимости без PyTorch. GPU-worker и
+лаборатория используют тот же lockfile с `--extra ml`. Группа `dev` в образы не входит.
+Веса моделей в Docker image и build context не включаются.
+
+Установка разделена на два шага: сначала сторонние пакеты с
+`--no-install-project`, затем, после копирования исходников и README, сам проект
+с CLI-командами. Изменение Python-кода не сбрасывает слой тяжёлых зависимостей.
+BuildKit сохраняет кэш uv между сборками. При старте контейнера используется
+готовая `/app/.venv/bin`; синхронизация и установка пакетов не выполняются.
+
+PyTorch/torchaudio 2.6.0 и torchvision 0.21.0 сохраняют CUDA 12.4. Для pyannote
+4.0.7 используется существующее переопределение metadata; TorchCodec исключён,
+поскольку его требуемые версии несовместимы с PyTorch 2.6. Адаптер читает аудио
+через SoundFile и передаёт waveform в pyannote. Встроенное чтение файлов pyannote
+через TorchCodec в этом окружении недоступно; предупреждение об этом при импорте
+ожидаемо. Прямой вызов pyannote должен получать waveform, как наш адаптер.
+Основание: [таблица совместимости TorchCodec](https://github.com/meta-pytorch/torchcodec#compatibility-with-torch-versions)
+и [реализация аудиовхода pyannote 4.0.7](https://github.com/pyannote/pyannote-audio/blob/4.0.7/src/pyannote/audio/core/io.py).
 
 Docker может повторно использовать слои установленных зависимостей. Это не
 означает подключение чьего-либо Hugging Face-кеша. Если вы специально хотите
