@@ -101,6 +101,7 @@ class Meeting(Record, Base):
     owner_id: Mapped[str] = mapped_column(ForeignKey("web_users.id"), index=True)
     title: Mapped[str] = mapped_column(String(250))
     metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    processing_options: Mapped[dict] = mapped_column(JSON, default=dict)
     audio_id: Mapped[str] = mapped_column(ForeignKey("web_files.id"))
     library_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(32), default="queued")
@@ -188,3 +189,9 @@ class RateLimit(Base):
     key: Mapped[str] = mapped_column(String(100), primary_key=True)
     count: Mapped[int] = mapped_column(Integer, default=0)
     expires: Mapped[float] = mapped_column(Float)
+
+
+class ApplicationSetting(Base):
+    __tablename__ = "web_application_settings"
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)

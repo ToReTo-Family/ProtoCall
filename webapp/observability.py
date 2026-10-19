@@ -1,6 +1,7 @@
 """Persistent, bounded event history and per-attempt inference reports."""
 import json
 import logging
+import re
 import time
 import traceback
 from pathlib import Path
@@ -58,6 +59,13 @@ def read_json(path, default=None):
         return default
 
 
+def available_artifacts(work):
+    fixed = {"protocol.json", "transcript.json", "transcript_before_refinement.json", "summary.json",
+             "asr.json", "diarization.json", "identities.json", "diarization_lm_error.json"}
+    diagnostic = re.compile(r"diarization_lm_(?:input_\d{4,}\.json|output_\d{4,}\.txt|response_\d{4,}\.json)")
+    return sorted(p.name for p in work.iterdir() if p.is_file() and (p.name in fixed or diagnostic.fullmatch(p.name))) if work.is_dir() else []
+
+
 def write_report(job_id, identifier, started, status):
     from webapp.db import session_scope
     with session_scope() as db:
@@ -71,7 +79,7 @@ def write_report(job_id, identifier, started, status):
         segments = transcript.get("segments", [])
         duration = manifest.get("audio_duration") or transcript.get("total_duration")
         seconds = manifest.get("total_seconds") if status == "interrupted" else time.time() - started
-        stages = {name: {k: value[k] for k in ("status", "seconds", "type") if k in value}
+        stages = {name: {k: value[k] for k in ("status", "seconds", "type", "reason", "reason_code", "model", "changed_words") if k in value}
                   for name, value in manifest.get("stages", {}).items()}
         intervals = sorted((max(0, s["start_time"]), min(duration, s["end_time"]))
                            for s in segments) if duration else []
@@ -99,9 +107,12 @@ def write_report(job_id, identifier, started, status):
                                         "wer": None, "cer": None, "der": None, "identification_accuracy": None},
                   "models": {k: manifest[k] for k in ("packages", "asr_revision", "diarization_revision", "embedding_revision", "ollama_digests") if k in manifest},
                   "speaker_threshold": manifest.get("config", {}).get("speaker", {}).get("speaker_similarity_threshold"),
+                  "diarization_lm_enabled": manifest.get("config", {}).get("diarization_lm", {}).get("enabled"),
+                  "refinement": stages.get("diarization_lm"),
+                  "completed_with_warning": status == "succeeded" and stages.get("diarization_lm", {}).get("status") == "fallback",
+                  "comparison": bool(job.payload.get("comparison")), "baseline_run": manifest.get("baseline_run"),
                   "error": job.error, "artifacts": []}
-        allowed = ("protocol.json", "transcript.json", "summary.json", "asr.json", "diarization.json", "identities.json")
-        report["artifacts"] = [name for name in allowed if (work / name).is_file()]
+        report["artifacts"] = available_artifacts(work)
         work.mkdir(parents=True, exist_ok=True)
         target = work / "report.json"
         temporary = work / "report.tmp"

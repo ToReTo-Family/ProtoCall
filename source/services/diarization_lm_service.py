@@ -1,5 +1,6 @@
 """Model-card prompt adapter and transcript-preserving speaker transfer."""
 
+import json
 import re
 
 from pydantic import ValidationError
@@ -12,8 +13,18 @@ from source.services.pipeline_errors import PipelineFormatError
 TAG = re.compile(r"<speaker:([1-9]\d*)>")
 
 
+def clean_completion(text: str) -> str:
+    """Remove only terminal transport markers and an enclosing code fence."""
+    text = text.strip()
+    if text.startswith("```") and text.endswith("```"):
+        lines = text.splitlines()
+        if len(lines) >= 3 and re.fullmatch(r"```(?:text|xml)?", lines[0]):
+            text = "\n".join(lines[1:-1]).strip()
+    return re.sub(r"\s*(?:\[eod\]|<turn\|>)\s*$", "", text).strip()
+
+
 def parse_tagged(text: str, mapping: dict[int, str]):
-    text = text.split(" [eod]", 1)[0].strip()
+    text = clean_completion(text)
     if not TAG.match(text):
         raise ValueError("Missing initial speaker tag")
     words, labels = [], []
@@ -21,12 +32,14 @@ def parse_tagged(text: str, mapping: dict[int, str]):
     for i, match in enumerate(matches):
         number = int(match.group(1))
         if number not in mapping:
-            raise ValueError("Model returned unknown speaker")
+            raise ValueError(f"Unknown speaker ID {number} at offset {match.start()}")
         content = text[
             match.end() : matches[i + 1].start() if i + 1 < len(matches) else len(text)
         ].strip()
-        if not content or any(token in content for token in ["<", ">", "[eod]", "-->"]):
-            raise ValueError("Invalid speaker turn")
+        if not content:
+            raise ValueError(f"Empty speaker turn at offset {match.start()}")
+        if any(token in content for token in ["<", ">", "[eod]", "-->"]):
+            raise ValueError(f"Invalid marker in speaker turn at offset {match.start()}")
         turn_words = content.split()
         words.extend(turn_words)
         labels.extend([mapping[number]] * len(turn_words))
@@ -138,19 +151,28 @@ class DiarizationLMService:
                     "stop": [" [eod]", "<turn|>"],
                 },
             )
-            completion = response["response"].split(" [eod]", 1)[0].strip()
+            raw_completion = response["response"]
+            completion = clean_completion(raw_completion)
             if artifact_dir:
                 (artifact_dir / f"diarization_lm_output_{index:04d}.txt").write_text(
-                    completion, encoding="utf-8"
+                    raw_completion, encoding="utf-8"
+                )
+                metadata = {key: response[key] for key in (
+                    "done", "done_reason", "eval_count", "prompt_eval_count"
+                ) if key in response}
+                (artifact_dir / f"diarization_lm_response_{index:04d}.json").write_text(
+                    json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
             try:
+                if response.get("done_reason") == "length":
+                    raise ValueError("Model response truncated by token limit")
                 parse_tagged(completion, request.speaker_map)
                 transferred = transfer(completion, request.hypothesis)
                 words, labels = parse_tagged(transferred, request.speaker_map)
                 if words != request.words:
                     raise ValueError("Speaker transfer changed source words")
             except (ValueError, AssertionError) as exc:
-                raise PipelineFormatError("diarization_lm_output", str(exc)) from exc
+                raise PipelineFormatError("diarization_lm_output", f"Batch {index}: {exc}") from exc
             for (word, original, start, end, timing), label in zip(records, labels):
                 identity = identities[label]
                 if (

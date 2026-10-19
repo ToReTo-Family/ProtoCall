@@ -18,7 +18,12 @@ from webapp.models import (
     Sample,
     Speaker,
 )
-from webapp.observability import read_json, run_directory, safe_artifact
+from webapp.observability import (
+    available_artifacts,
+    read_json,
+    run_directory,
+    safe_artifact,
+)
 from webapp.security import admin, audit, current_user
 from webapp.storage import store_upload
 
@@ -165,8 +170,12 @@ def run_artifact(identifier: str, run_id: str, name: str, user=Depends(current_u
             for row in value:
                 row["details"] = {k: v for k, v in row.get("details", {}).items() if k != "trace"}
     else:
-        if name not in {"report.json", "protocol.json", "transcript.json", "summary.json", "asr.json", "diarization.json", "identities.json"}:
+        if name != "report.json" and name not in available_artifacts(work):
             raise HTTPException(404, "Файл не найден")
+        if name.endswith(".txt"):
+            audit(db, user, "run.download", identifier, run_id=run_id, name=name)
+            return Response((work / name).read_text(encoding="utf-8"), media_type="text/plain",
+                            headers={"Content-Disposition": f'attachment; filename="{name}"'})
         value = read_json(work / name)
         if value is None:
             raise HTTPException(404, "Файл не найден")

@@ -760,5 +760,183 @@ def test_workspace_migration_preserves_historical_snapshot(tmp_path):
     migrate('head')
     with engine.connect() as db:
         assert json.loads(db.scalar(text("SELECT library_snapshot FROM web_meetings WHERE id='m'"))) == snapshot
+        assert json.loads(db.scalar(text("SELECT processing_options FROM web_meetings WHERE id='m'"))) == {}
     assert 'web_presets' not in inspect(engine).get_table_names()
+    assert 'web_application_settings' in inspect(engine).get_table_names()
     engine.dispose()
+
+
+def test_processing_defaults_are_admin_only_and_queued_settings_are_frozen(web_database):
+    client, user = account()
+    stranger, _ = account('other@example.com')
+    first = meeting(client)
+    initial_default = client.get('/api/processing-options').json()['diarization_lm_enabled']
+    url = '/api/meetings/' + first['id']
+    assert client.patch('/api/admin/processing-options', json={'diarization_lm_enabled': False}).status_code == 403
+    with web_database.begin() as db:
+        db.get(User, user['id']).role = 'admin'
+    assert client.patch('/api/admin/processing-options', json={'diarization_lm_enabled': not initial_default}).status_code == 200
+    assert stranger.get('/api/processing-options').json()['diarization_lm_enabled'] == (not initial_default)
+    second = meeting(stranger)
+    with web_database() as db:
+        original = db.scalar(select(Job).where(Job.meeting_id == first['id']))
+        new = db.scalar(select(Job).where(Job.meeting_id == second['id']))
+        assert original.payload['pipeline_config']['diarization_lm']['enabled'] == initial_default
+        assert new.payload['pipeline_config']['diarization_lm']['enabled'] == (not initial_default)
+    assert stranger.patch(url + '/processing-options', json={'diarization_lm_enabled': False}).status_code == 404
+    assert client.patch(url + '/processing-options', json={'diarization_lm_enabled': False}).status_code == 200
+    with web_database() as db:
+        assert db.scalar(select(Job).where(Job.meeting_id == first['id'])).payload['pipeline_config']['diarization_lm']['enabled'] == initial_default
+    explicit = client.post('/api/meetings', data={'title': 'Explicit', 'meeting_date': '2026-10-19', 'meeting_number': '2',
+        'diarization_lm_enabled': 'false'}, files={'file': ('explicit.wav', b'audio fixture')})
+    assert explicit.status_code == 200
+    assert explicit.json()['processing_options']['diarization_lm_enabled'] is False
+
+
+def seed_processing_run(sessions, row):
+    import json
+    import hashlib
+    from source.configs.pipeline_config import PipelineConfig
+    from source.models.protocall_models import ProtocolDocument, ProtocolSummary
+    from webapp.models import uid
+    from webapp.observability import run_directory, run_id, write_report
+    seed_draft(sessions, row)
+    with sessions.begin() as db:
+        stored = db.get(Meeting, row['id'])
+        job = db.scalar(select(Job).where(Job.meeting_id == row['id']))
+        job.attempts, job.lease_token, job.started_at, job.settled_at = 1, uid(), time.time()-10, time.time()
+        identifier, job_id = run_id(job), job.id
+        work = run_directory(row['id'], identifier)
+        work.mkdir(parents=True)
+        transcript = dict(stored.transcript)
+    summary = ProtocolSummary(key_decisions=[], decision_evidence=[], action_items=[], participants=[], agenda=[],
+                              discussed_topics=[], summary_text='Comparison protocol')
+    protocol = ProtocolDocument(meeting_date='19.10.2026', meeting_number='1', summary=summary, transcript=transcript)
+    manifest = {'audio_sha256': hashlib.sha256(b'audio fixture').hexdigest(), 'config': PipelineConfig.load().model_dump(mode='json'),
+                'stages': {'diarization_lm': {'status': 'fallback', 'changed_words': 0, 'model': 'test', 'seconds': 3}}, 'audio_duration': 4}
+    (work / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+    (work / 'transcript_before_refinement.json').write_text(json.dumps(transcript), encoding='utf-8')
+    (work / 'transcript.json').write_text(json.dumps(transcript), encoding='utf-8')
+    (work / 'protocol.json').write_text(protocol.model_dump_json(), encoding='utf-8')
+    (work / 'diarization_lm_output_0000.txt').write_text('<speaker:1> confidential fixture', encoding='utf-8')
+    (work / 'diarization_lm_error.json').write_text(json.dumps({'format_error': 'Empty turn at offset 12'}), encoding='utf-8')
+    write_report(job_id, identifier, time.time()-10, 'succeeded')
+    return identifier, work, protocol
+
+
+def test_comparison_is_isolated_then_explicitly_applied_with_version_check(web_database, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    import source.services.pipeline_service as pipeline_module
+    import webapp.tasks as tasks
+    client, _ = account()
+    stranger, _ = account('stranger@example.com')
+    row = meeting(client)
+    source_run, source, protocol = seed_processing_run(web_database, row)
+    url = '/api/meetings/' + row['id']
+    assert client.post(url + '/approve', json={'version': 1}).status_code == 200
+    before = client.get(url).json()
+    comparison = client.post(url + '/compare', json={'source_run': source_run, 'diarization_lm_enabled': False})
+    assert comparison.status_code == 200, comparison.text
+    job = comparison.json()
+    assert stranger.post(url + '/compare', json={'source_run': source_run, 'diarization_lm_enabled': True}).status_code == 404
+    assert client.post(url + '/compare', json={'source_run': source_run, 'diarization_lm_enabled': True}).status_code == 409
+    with web_database() as db:
+        saved = db.get(Job, job['id'])
+        assert saved.payload['pipeline_config']['diarization_lm']['enabled'] is False
+    def process(*_args, **kwargs):
+        assert kwargs['baseline_directory'] == source
+        work = kwargs['run_directory']
+        work.mkdir(parents=True)
+        (work / 'manifest.json').write_text(json.dumps({'stages': {'diarization_lm': {'status': 'skipped'}},
+            'config': {'diarization_lm': {'enabled': False}}, 'baseline_run': source_run}))
+        (work / 'transcript_before_refinement.json').write_text(protocol.transcript.model_dump_json(), encoding='utf-8')
+        (work / 'transcript.json').write_text(protocol.transcript.model_dump_json(), encoding='utf-8')
+        (work / 'protocol.json').write_text(protocol.model_dump_json(), encoding='utf-8')
+        kwargs['stage_callback']('diarization_lm', work)
+        kwargs['stage_finished_callback']('diarization_lm', {'status': 'skipped', 'seconds': 0})
+        return work / 'protocol.json'
+    monkeypatch.setattr(pipeline_module, 'PipelineService', lambda *args, **kwargs: SimpleNamespace(process_meeting=process))
+    tasks.run_job(job['id'])
+    after = client.get(url).json()
+    assert after['current_version'] == before['current_version'] == 1
+    assert after['approved_version'] == 1
+    assert after['transcript_version'] == before['transcript_version']
+    assert after['stage'] == before['stage']
+    with web_database() as db:
+        completed = db.get(Job, job['id'])
+        assert completed.status == 'succeeded'
+        run = completed.result['run_id']
+    preview = client.get(url + '/runs/' + run + '/preview')
+    assert preview.status_code == 200, preview.text
+    assert preview.json()['can_apply'] is True
+    assert preview.json()['before'] == preview.json()['after']
+    assert stranger.get(url + '/runs/' + run + '/preview').status_code == 404
+    assert stranger.post(url + '/runs/' + run + '/apply', json={'base_version': 1, 'transcript_version': 1}).status_code == 404
+    assert client.post(url + '/runs/' + run + '/apply', json={'base_version': 0, 'transcript_version': 1}).status_code == 409
+    applied = client.post(url + '/runs/' + run + '/apply', json={'base_version': 1, 'transcript_version': 1})
+    assert applied.status_code == 200, applied.text
+    assert applied.json()['version'] == 2
+    final = client.get(url).json()
+    assert final['approved_version'] is None
+    assert final['transcript_version'] == 2
+    assert len(final['revisions']) == 2
+    assert client.get(url + '/runs/' + run + '/preview').json()['can_apply'] is False
+    assert client.post(url + '/runs/' + run + '/apply', json={'base_version': 2, 'transcript_version': 2}).status_code == 409
+
+
+def test_diagnostics_downloads_are_private_and_fallback_is_a_warning(web_database):
+    client, user = account()
+    stranger, _ = account('other@example.com')
+    row = meeting(client)
+    source_run, _, _ = seed_processing_run(web_database, row)
+    url = '/api/meetings/' + row['id']
+    report = client.get(url + '/runs').json()[0]
+    assert report['completed_with_warning'] is True
+    assert report['refinement']['changed_words'] == 0
+    assert report['reference_metrics']['der'] is None
+    raw_url = url + '/runs/' + source_run + '/diarization_lm_output_0000.txt'
+    raw = client.get(raw_url)
+    assert raw.status_code == 200
+    assert raw.text == '<speaker:1> confidential fixture'
+    assert raw.headers['content-type'].startswith('text/plain')
+    assert stranger.get(raw_url).status_code == 404
+    assert client.get(url + '/runs/' + source_run + '/diarization_lm_output_bad.txt').status_code == 404
+    assert client.get(url + '/runs/' + source_run + '/manifest.json').status_code == 404
+    with web_database.begin() as db:
+        db.get(User, user['id']).role = 'admin'
+    assert client.get(raw_url).status_code == 200
+
+
+@pytest.mark.parametrize('kind', ['cancel', 'failure'])
+def test_comparison_failure_or_cancel_preserves_current_document(web_database, monkeypatch, kind):
+    import webapp.tasks as tasks
+    client, _ = account()
+    row = meeting(client)
+    identifier, _, _ = seed_processing_run(web_database, row)
+    url = '/api/meetings/' + row['id']
+    job = client.post(url + '/compare', json={'source_run': identifier, 'diarization_lm_enabled': True}).json()
+    before = client.get(url).json()
+    if kind == 'cancel':
+        assert client.post('/api/jobs/' + job['id'] + '/cancel').status_code == 200
+    else:
+        def fail(_):
+            raise TimeoutError('private provider response')
+        monkeypatch.setattr(tasks, 'pipeline_job', fail)
+        tasks.run_job(job['id'])
+    after = client.get(url).json()
+    assert after['status'] == before['status']
+    assert after['current_version'] == before['current_version']
+    assert after['transcript_version'] == before['transcript_version']
+
+
+def test_old_initial_failure_cannot_overwrite_an_existing_protocol(web_database):
+    client, _ = account()
+    row = meeting(client)
+    seed_draft(web_database, row)
+    with web_database.begin() as db:
+        job = db.scalar(select(Job).where(Job.meeting_id == row['id']))
+        job.status = 'failed'
+        identifier = job.id
+    assert client.post('/api/jobs/' + identifier + '/retry').status_code == 409
+    assert client.get('/api/meetings/' + row['id']).json()['current_version'] == 1

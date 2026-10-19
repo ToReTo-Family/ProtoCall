@@ -10,7 +10,8 @@ x-app: &app
     DATABASE_URL: postgresql+psycopg://protocall:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.web}@postgres:5432/protocall
     REDIS_URL: redis://redis:6379/0
     DATA_ROOT: /app/data/web
-  volumes: [app_data:/app/data/web]
+    PIPELINE_CONFIG: /app/pipeline.yaml
+  volumes: [app_data:/app/data/web, ./pipeline.yaml:/app/pipeline.yaml:ro]
   restart: unless-stopped
   init: true
   security_opt: [no-new-privileges:true]

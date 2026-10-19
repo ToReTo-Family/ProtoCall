@@ -18,6 +18,8 @@ from webapp.storage import AUDIO_EXTENSIONS, extract_template, file_path, store_
 app = FastAPI(title="ProtoCall API", version="1.0.0", docs_url=None, redoc_url=None)
 
 from webapp.management import router as management_router
+from webapp.processing_api import router as processing_router
+app.include_router(processing_router)
 app.include_router(management_router)
 
 
@@ -373,7 +375,9 @@ def archive_template(identifier: str, body: s.Flag, user=Depends(current_user), 
 
 
 @app.post("/api/meetings")
-def create_meeting(file: UploadFile, title: str = Form(..., max_length=250), meeting_date: str = Form(...), meeting_number: str = Form(..., max_length=100), location: str = Form("", max_length=250), secretary_name: str = Form("", max_length=200), library_id: str = Form(""), user=Depends(current_user), db=Depends(get_db)):
+def create_meeting(file: UploadFile, title: str = Form(..., max_length=250), meeting_date: str = Form(...), meeting_number: str = Form(..., max_length=100), location: str = Form("", max_length=250), secretary_name: str = Form("", max_length=200), library_id: str = Form(""), diarization_lm_enabled: bool | None = Form(None), user=Depends(current_user), db=Depends(get_db)):
+    from webapp.processing import default_options, pipeline_snapshot
+    options = default_options(db) if diarization_lm_enabled is None else {"diarization_lm_enabled": diarization_lm_enabled}
     try:
         datetime.strptime(meeting_date, "%Y-%m-%d")
     except ValueError:
@@ -386,10 +390,11 @@ def create_meeting(file: UploadFile, title: str = Form(..., max_length=250), mee
     snapshot = snapshot_library(db, library_id, user)
     stored = store_upload(db, user, file, "audio", AUDIO_EXTENSIONS)
     row = Meeting(owner_id=user.id, title=title, audio_id=stored.id, library_snapshot=snapshot,
+                  processing_options=options,
                   metadata_json={"meeting_date": meeting_date, "meeting_number": meeting_number, "location": location, "secretary_name": secretary_name})
     db.add(row)
     db.flush()
-    enqueue(db, user, "pipeline", row.id)
+    enqueue(db, user, "pipeline", row.id, pipeline_config=pipeline_snapshot(db, options))
     audit(db, user, "meeting.create", row.id)
     return public(row)
 
@@ -535,7 +540,7 @@ def cancel_job(identifier: str, user=Depends(current_user), db=Depends(get_db)):
     row.cancel = True
     if row.status in {"pending", "queued"}:
         row.status = "cancelled"
-        if row.kind == "pipeline" and row.meeting_id:
+        if row.kind == "pipeline" and row.meeting_id and not row.payload.get("comparison"):
             db.get(Meeting, row.meeting_id).status = "cancelled"
     audit(db, user, "job.cancel", identifier)
     return {"ok": True}
@@ -553,13 +558,15 @@ def retry_job(identifier: str, user=Depends(current_user), db=Depends(get_db)):
     if row.kind not in {"pipeline", "sample", "chat", "summarize", "export"}:
         raise HTTPException(409, "Этот тип задания больше не поддерживается")
     if row.meeting_id:
-        meeting_access(db, row.meeting_id, user)
+        target = meeting_access(db, row.meeting_id, user)
+        if row.kind == "pipeline" and not row.payload.get("comparison") and target.current_version:
+            raise HTTPException(409, "У совещания уже есть протокол. Создайте отдельное сравнение в результатах обработки")
     if row.kind == "sample":
         sample = db.get(Sample, row.payload["sample_id"])
         if not sample or sample.status == "deleted":
             raise HTTPException(409, "Образец удалён")
     row.status, row.cancel, row.error = "pending", False, None
-    if row.kind == "pipeline" and row.meeting_id:
+    if row.kind == "pipeline" and row.meeting_id and not row.payload.get("comparison"):
         meeting = db.get(Meeting, row.meeting_id)
         meeting.status, meeting.stage = "queued", "queued"
     audit(db, user, "job.retry", identifier)

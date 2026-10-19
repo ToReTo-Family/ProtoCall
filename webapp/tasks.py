@@ -11,6 +11,7 @@ from pathlib import Path
 from celery import Celery
 from celery.signals import worker_process_init
 from sqlalchemy import and_, or_, select
+from source.services.pipeline_errors import PipelineControlError
 
 from webapp.db import session_scope
 from webapp.domain import add_revision, locked_job
@@ -39,7 +40,7 @@ celery.conf.update(task_ignore_result=True, task_acks_late=True, task_reject_on_
                    task_routes={"web.dispatch": {"queue": "cpu"}})
 
 
-class Cancelled(Exception):
+class Cancelled(PipelineControlError):
     pass
 
 
@@ -47,7 +48,7 @@ class UserTaskError(Exception):
     """A deliberately safe, actionable error message for the application UI."""
 
 
-class LeaseLost(Exception):
+class LeaseLost(PipelineControlError):
     """Another worker has reclaimed this job; this attempt must not commit."""
 
 
@@ -67,7 +68,7 @@ def checkpoint(job_id, stage=None):
             raise Cancelled("Задание отменено пользователем")
         job.heartbeat = time.time()
         if stage and job.meeting_id:
-            if job.kind in {"pipeline", "summarize"}:
+            if job.kind in {"pipeline", "summarize"} and not job.payload.get("comparison"):
                 meeting.stage = stage
         if stage:
             emit(db, stage, "Этап выполняется", job=job)
@@ -79,7 +80,10 @@ def complete(db, job_id, result=None):
         raise Cancelled("Задание отменено пользователем")
     job.status, job.result = "succeeded", result or {}
     job.heartbeat = time.time()
-    emit(db, "completed", "Задание завершено", job=job, details={"kind": job.kind})
+    warning = job.result.get("refinement_status") == "fallback"
+    emit(db, "completed", "Задание завершено с предупреждением DiarizationLM" if warning else "Задание завершено",
+         job=job, level="WARNING" if warning else "INFO",
+         details={"kind": job.kind, "result_status": "completed_with_warning" if warning else "succeeded"})
     db.add(Audit(user_id=job.owner_id, action="job.completed", object_id=job.id, details={"kind": job.kind}))
 
 
@@ -128,7 +132,7 @@ def dispatch():
             log.error("Interrupted report save failed for %s: %s", job_id, type(exc).__name__)
         with session_scope() as db:
             row = db.get(Job, job_id)
-            if row and row.kind == "pipeline" and row.meeting_id:
+            if row and row.kind == "pipeline" and row.meeting_id and not row.payload.get("comparison"):
                 meeting = db.scalar(select(Meeting).where(Meeting.id == row.meeting_id).with_for_update(skip_locked=True))
                 db.refresh(row)
                 if meeting and not meeting.deleted and row.status in {"failed", "cancelled"}:
@@ -191,7 +195,7 @@ def run_job(job_id):
             row.error = "Задание отменено" if isinstance(exc, Cancelled) else f"Ошибка этапа ({type(exc).__name__}). Код: {job_id}. Подробности доступны администратору в журнале сервера."
             if isinstance(exc, UserTaskError):
                 row.error = str(exc)
-            if row.meeting_id and kind == "pipeline":
+            if row.meeting_id and kind == "pipeline" and not row.payload.get("comparison"):
                 db.get(Meeting, row.meeting_id).status = row.status
             if kind == "sample":
                 sample = db.get(Sample, row.payload["sample_id"])
@@ -234,12 +238,17 @@ def pipeline_job(job_id):
     with session_scope() as db:
         job = db.get(Job, job_id)
         meeting = db.get(Meeting, job.meeting_id)
-        meeting.status = "processing"
+        payload = dict(job.payload)
+        comparison = payload.get("comparison", False)
+        if not comparison:
+            meeting.status = "processing"
         source = file_path(db.get(StoredFile, meeting.audio_id))
         snapshot, metadata, title = meeting.library_snapshot, dict(meeting.metadata_json), meeting.title
         work = run_directory(meeting.id, run_id(job))
-        meeting.run_dir = str(work)
-    cfg = PipelineConfig.load(settings().pipeline_config)
+        if not comparison:
+            meeting.run_dir = str(work)
+        baseline = run_directory(meeting.id, payload["source_run"]) if comparison else None
+    cfg = PipelineConfig.model_validate(payload["pipeline_config"]) if payload.get("pipeline_config") else PipelineConfig.load(settings().pipeline_config)
     cfg.ollama_host = settings().protocall_ollama_host
     cfg.speaker.cache_dir = settings().data_root.resolve() / "embeddings"
     client = SharedOllamaClient(timeout=cfg.request_timeout)
@@ -251,15 +260,23 @@ def pipeline_job(job_id):
     def stage_finished(stage, details):
         with session_scope() as db:
             job = leased_job(db, job_id)
-            emit(db, stage, "Этап завершён" if details["status"] == "ok" else "Ошибка этапа",
-                 job=job, details=details, level="INFO" if details["status"] == "ok" else "ERROR")
+            state = details["status"]
+            message = {"ok": "Этап завершён", "skipped": "Этап отключён", "fallback": "Уточнение DiarizationLM не выполнено. Используется исходная разметка."}.get(state, "Ошибка этапа")
+            emit(db, stage, message, job=job, details=details,
+                 level="WARNING" if state == "fallback" else "INFO" if state in {"ok", "skipped"} else "ERROR")
     output = pipeline.process_meeting(source, meeting_title=title, **metadata, draft_only=True,
                                       run_directory=work, stage_callback=lambda stage, _: checkpoint(job_id, stage),
-                                      stage_finished_callback=stage_finished)
+                                      stage_finished_callback=stage_finished, baseline_directory=baseline)
     checkpoint(job_id)
     protocol = ProtocolDocument.model_validate_json(output.read_text(encoding="utf-8"))
+    manifest = json.loads((work / "manifest.json").read_text(encoding="utf-8"))
     with session_scope() as db:
-        job = db.get(Job, job_id)
+        job = leased_job(db, job_id)
+        result = {"run_id": run_id(job), "comparison": comparison,
+                  "refinement_status": manifest.get("stages", {}).get("diarization_lm", {}).get("status")}
+        if comparison:
+            complete(db, job_id, result)
+            return
         row = db.scalar(select(Meeting).where(Meeting.id == job.meeting_id).with_for_update())
         row.transcript = protocol.transcript.model_dump(mode="json")
         # Internal storage paths must never be exposed through transcript JSON.
@@ -268,7 +285,7 @@ def pipeline_job(job_id):
         db.add(TranscriptRevision(meeting_id=row.id, author_id=job.owner_id, version=row.transcript_version, data=row.transcript))
         add_revision(db, row, job.owner_id, summary_to_text(protocol.summary), "pipeline")
         row.status, row.stage = "ready", "draft_ready"
-        complete(db, job_id, {"version": row.current_version})
+        complete(db, job_id, {**result, "version": row.current_version})
 
 
 def sample_job(job_id):

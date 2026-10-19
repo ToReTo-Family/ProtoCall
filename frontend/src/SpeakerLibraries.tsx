@@ -3,12 +3,14 @@ import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {ArrowLeft, ArrowUpRight, Plus, Users} from 'lucide-react';
 import {api, labels} from './api';
 import {Button, Empty, Field, Form, Modal} from './ui';
+import {SamplePicker, SampleQueue, SpeakerDropSurface, useSampleQueue} from './SpeakerAudio';
 
 type Action=(fn:()=>Promise<unknown>,message?:string)=>Promise<void>;
 const field=(data:FormData,key:string)=>String(data.get(key)||'');
 
 function SpeakerCard({speaker,edit,action,remove}:{speaker:any,edit:()=>void,action:Action,remove?:()=>void}){
-  return <div className="speaker-card">
+  const queue=useSampleQueue(speaker.id);
+  return <SpeakerDropSurface queue={queue} enabled={speaker.can_edit}>
     <div className="row between"><div className="row"><span className="avatar">{speaker.name[0]}</span><div><strong>{speaker.name}</strong><small>{speaker.position||'Должность не указана'} · {speaker.employee_id}{speaker.shared?' · Общий справочник':''}{speaker.archived?' · Архив':''}</small></div></div>{speaker.can_edit&&<button onClick={edit}>Изменить</button>}</div>
     <div className="row wrap">{remove&&<button className="danger-text" onClick={remove}>Убрать из этой базы</button>}{speaker.can_edit&&<button className="danger-text" onClick={()=>{if(confirm('Удалить спикера «'+speaker.name+'» и его образцы из доступных баз?'))action(()=>api('/speakers/'+speaker.id,'DELETE'),'Спикер удалён')}}>Удалить спикера</button>}</div>
     <p className="muted">{speaker.department} {speaker.note}</p>
@@ -17,10 +19,11 @@ function SpeakerCard({speaker,edit,action,remove}:{speaker:any,edit:()=>void,act
       {speaker.can_edit&&<><button onClick={()=>action(()=>api('/samples/'+sample.id,'PATCH',{active:!sample.active}),sample.active?'Образец отключён':'Образец включён')}>{sample.active?'Отключить':'Включить'}</button><button className="danger-text" onClick={()=>{if(confirm('Удалить голосовой образец?'))action(()=>api('/samples/'+sample.id,'DELETE'),'Образец удалён')}}>Удалить</button></>}
     </div>)}</div>
     <div className="row between wrap"><small className="muted">{speaker.samples.reduce((sum:number,s:any)=>sum+(s.active&&s.status==='ready'?s.duration:0),0)>=90?'Достаточно материала для начальной проверки':'Рекомендуется от 90 секунд чистой речи'}</small>
-      {speaker.can_edit&&<label className="upload-button"><Plus size={15}/>Голосовые образцы<input type="file" multiple accept=".wav,.mp3,.m4a,.flac,.ogg,.mp4,.webm" onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';if(files.length)action(async()=>{for(const file of files){const data=new FormData();data.append('file',file);await api('/speakers/'+speaker.id+'/samples','POST',data)}},'Образцы поставлены на подготовку')}}/></label>}
+
     </div>
+    {speaker.can_edit&&<><SamplePicker queue={queue}/><SampleQueue queue={queue}/>{queue.items.some(x=>x.status==='failed')&&<Button secondary disabled={queue.busy} onClick={()=>void queue.upload()}>Повторить неудачные загрузки</Button>}</>}
     {speaker.shared&&!speaker.can_edit&&<small className="muted">Карточку и образцы изменяет автор или администратор.</small>}
-  </div>
+  </SpeakerDropSurface>
 }
 
 export function Libraries({selected,navigate,action}:{selected:string,navigate:(p:string,id?:string)=>void,action:Action}){
@@ -58,10 +61,27 @@ export function Libraries({selected,navigate,action}:{selected:string,navigate:(
     </>}
     <Modal title={{library:edit?'Настройки базы':'Новая база',speaker:edit?'Карточка спикера':shared?'Новый общий спикер':'Новый спикер',catalog:'Выбрать из общей базы',grant:'Доступ к базе',import:'Импорт справочника'}[modal]||''} open={!!modal} onClose={()=>setModal('')}>
       {modal==='library'&&<Form submit={async data=>{await api('/libraries'+(edit?'/'+edit.id:''),edit?'PATCH':'POST',{name:field(data,'name'),description:field(data,'description'),archived:data.has('archived')});await finish()}}><Field label="Название" name="name" value={edit?.name} required/><label>Описание<textarea name="description" defaultValue={edit?.description}/></label>{edit&&<label className="checkbox"><input type="checkbox" name="archived" defaultChecked={edit.archived}/>Архивировать базу</label>}</Form>}
-      {modal==='speaker'&&<Form submit={async data=>{await api(edit?'/speakers/'+edit.id:shared?'/speakers':'/libraries/'+selected+'/speakers',edit?'PATCH':'POST',{employee_id:field(data,'employee_id'),name:field(data,'name'),position:field(data,'position'),department:field(data,'department'),note:field(data,'note'),archived:data.has('archived')});await finish()}}><Field label="ФИО" name="name" value={edit?.name} required/><Field label="Табельный номер" name="employee_id" value={edit?.employee_id} required/><Field label="Должность" name="position" value={edit?.position}/><Field label="Подразделение" name="department" value={edit?.department}/><label>Примечание<textarea name="note" defaultValue={edit?.note}/></label><p className="muted">После сохранения добавьте один или несколько голосовых образцов в карточке.</p>{edit&&<label className="checkbox"><input type="checkbox" name="archived" defaultChecked={edit.archived}/>Архивировать спикера</label>}</Form>}
+      {modal==='speaker'&&<SpeakerForm key={edit?.id||'new'} initial={edit} createPath={shared?'/speakers':'/libraries/'+selected+'/speakers'} finish={finish}/>}
       {modal==='catalog'&&<Form button="Добавить в базу" submit={async()=>{if(!chosen.length)throw new Error('Выберите хотя бы одного спикера');await api('/libraries/'+selected+'/catalog-speakers','POST',{speaker_ids:chosen});await finish()}}><p>Карточки и голосовые образцы будут подключены к базе без копирования файлов.</p><div className="checklist">{catalog.data?.filter((s:any)=>!s.archived&&!speakers.some((x:any)=>x.id===s.id)).map((s:any)=><label className="checkbox" key={s.id}><input type="checkbox" checked={chosen.includes(s.id)} onChange={e=>setChosen(e.target.checked?[...chosen,s.id]:chosen.filter(x=>x!==s.id))}/>{s.name} · {s.employee_id}</label>)}</div></Form>}
       {modal==='grant'&&<Form submit={async data=>{await api('/libraries/'+selected+'/grants','POST',{email:field(data,'email'),permission:field(data,'permission')});await finish()}}><Field label="Email зарегистрированного пользователя" name="email" type="email" required/><label>Разрешение<select name="permission"><option value="read">Просмотр и использование</option><option value="remove">Отозвать доступ</option></select></label></Form>}
       {modal==='import'&&<Form button="Импортировать" submit={async data=>{const json=JSON.parse(await(data.get('file') as File).text());const rows=Array.isArray(json)?json:json.speakers;await api('/libraries/'+selected+'/import','POST',rows.map((s:any)=>({employee_id:s.employee_id,name:s.name,position:s.position||'',department:s.department||'',note:s.note||'',archived:false})));await finish()}}><p>JSON переносит ФИО, должности и подразделения. Голосовые образцы добавляются отдельно.</p><input name="file" type="file" accept=".json" required/></Form>}
     </Modal>
   </>
+}
+
+function SpeakerForm({initial,createPath,finish}:{initial:any,createPath:string,finish:()=>Promise<void>}){
+  const [saved,setSaved]=useState<any>(initial);const queue=useSampleQueue();
+  return <SpeakerDropSurface queue={queue}><Form submit={async data=>{
+    const speaker=await api(saved?'/speakers/'+saved.id:createPath,saved?'PATCH':'POST',{employee_id:field(data,'employee_id'),name:field(data,'name'),position:field(data,'position'),department:field(data,'department'),note:field(data,'note'),archived:data.has('archived')});
+    setSaved(speaker);
+    if(await queue.upload(speaker.id))await finish();
+  }}>
+    {saved&&!initial&&<p className="notice">Спикер создан. Неудачные загрузки можно повторить; новая карточка создаваться не будет.</p>}
+    <Field label="ФИО" name="name" value={initial?.name} required/><Field label="Табельный номер" name="employee_id" value={initial?.employee_id} required/>
+    <Field label="Должность" name="position" value={initial?.position}/><Field label="Подразделение" name="department" value={initial?.department}/>
+    <label>Примечание<textarea name="note" defaultValue={initial?.note}/></label>
+    <SamplePicker queue={queue}/><SampleQueue queue={queue}/>
+    {saved&&queue.items.some(x=>x.status==='failed')&&<Button secondary disabled={queue.busy} onClick={()=>void queue.upload(saved.id)}>Повторить неудачные загрузки</Button>}
+    {initial&&<label className="checkbox"><input type="checkbox" name="archived" defaultChecked={initial.archived}/>Архивировать спикера</label>}
+  </Form></SpeakerDropSurface>;
 }

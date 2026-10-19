@@ -91,3 +91,16 @@ class TranscriptInput(Input):
 
 class Flag(Input):
     active: bool
+
+
+class ProcessingOptions(Input):
+    diarization_lm_enabled: bool
+
+
+class ComparisonInput(ProcessingOptions):
+    source_run: str = Field(min_length=1, max_length=100)
+
+
+class ApplyRunInput(Input):
+    base_version: int = Field(ge=0)
+    transcript_version: int = Field(ge=0)

@@ -7,3 +7,7 @@ class PipelineError(RuntimeError):
 
 class PipelineFormatError(PipelineError):
     """Invalid data at a model boundary, distinct from inference failures."""
+
+
+class PipelineControlError(Exception):
+    """Cancellation or worker ownership loss must cross model-stage boundaries."""
