@@ -1,14 +1,33 @@
 FROM python:3.12-slim-bookworm
+
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
-COPY requirements-web.txt .
-RUN pip install --no-cache-dir -r requirements-web.txt
-RUN useradd --uid 10001 --create-home appuser && mkdir -p /app/data/web /app/logs && chown -R appuser:appuser /app
+
+# 1. Копируем бинарник uv для молниеносной установки
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
+
+# 2. Копируем ТОЛЬКО файлы манифеста зависимостей.
+# Изменения в коде НЕ сбросят кэш этого шага!
+COPY pyproject.toml uv.lock ./
+
+# 3. Устанавливаем зависимости с ИСПОЛЬЗОВАНИЕМ КЭША.
+# --no-dev исключает pytest/ruff. 
+# Мы НЕ указываем --extra ml, поэтому PyTorch и прочее НЕ скачаются в этот образ.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --python 3.12
+
+# 4. Создаем пользователя и готовим директории
+RUN useradd --uid 10001 --create-home appuser && \
+    mkdir -p /app/data/web /app/logs && \
+    chown -R appuser:appuser /app
+
+# 5. Копируем исходный код (теперь это не сбрасывает кэш зависимостей)
 COPY --chown=appuser:appuser webapp ./webapp
 COPY --chown=appuser:appuser source/models ./source/models
 COPY --chown=appuser:appuser source/__init__.py ./source/__init__.py
 COPY --chown=appuser:appuser migrations ./migrations
 COPY --chown=appuser:appuser alembic.ini ./
+
 USER appuser
 EXPOSE 8000
 CMD ["uvicorn", "webapp.api:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips=*"]
