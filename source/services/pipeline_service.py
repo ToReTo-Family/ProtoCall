@@ -86,6 +86,7 @@ class PipelineService:
         *,
         draft_only: bool = False,
         stage_callback=None,
+        stage_finished_callback=None,
         run_directory: Path | None = None,
     ) -> Path:
         from source.services.audio_service import prepare_audio
@@ -166,6 +167,9 @@ class PipelineService:
             finally:
                 manifest["stages"][name]["seconds"] = time.perf_counter() - start
                 self._save(manifest, manifest_path)
+                if stage_finished_callback:
+                    state = manifest["stages"][name]
+                    stage_finished_callback(name, {k: state[k] for k in ("status", "seconds", "type") if k in state})
 
         try:
 
@@ -420,7 +424,7 @@ class PipelineService:
         except Exception as exc:
             manifest["status"] = "failed"
             manifest["error"] = str(exc)
-            logger.exception("[%s] Pipeline failed", run_id)
+            logger.error("[%s] Pipeline failed: %s", run_id, type(exc).__name__)
             raise
         finally:
             manifest["total_seconds"] = time.perf_counter() - total_start

@@ -24,6 +24,7 @@ class User(Record, Base):
     role: Mapped[str] = mapped_column(String(16), default="user")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     theme: Mapped[str] = mapped_column(String(16), default="light")
+    avatar_file_id: Mapped[str | None] = mapped_column(String(32))
 
 
 class LoginSession(Record, Base):
@@ -40,6 +41,7 @@ class Library(Record, Base):
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     grants: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
@@ -54,6 +56,7 @@ class Speaker(Record, Base):
     department: Mapped[str] = mapped_column(String(200), default="")
     note: Mapped[str] = mapped_column(Text, default="")
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class LibrarySpeaker(Base):
@@ -81,16 +84,6 @@ class Sample(Record, Base):
     status: Mapped[str] = mapped_column(String(24), default="queued")
 
 
-class Preset(Record, Base):
-    __tablename__ = "web_presets"
-    library_id: Mapped[str] = mapped_column(ForeignKey("web_libraries.id"), index=True)
-    name: Mapped[str] = mapped_column(String(200))
-    description: Mapped[str] = mapped_column(Text, default="")
-    speaker_ids: Mapped[list] = mapped_column(JSON, default=list)
-    version: Mapped[int] = mapped_column(Integer, default=1)
-    archived: Mapped[bool] = mapped_column(Boolean, default=False)
-
-
 class Template(Record, Base):
     __tablename__ = "web_templates"
     owner_id: Mapped[str] = mapped_column(ForeignKey("web_users.id"), index=True)
@@ -109,10 +102,11 @@ class Meeting(Record, Base):
     title: Mapped[str] = mapped_column(String(250))
     metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
     audio_id: Mapped[str] = mapped_column(ForeignKey("web_files.id"))
-    preset_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    library_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(32), default="queued")
     stage: Mapped[str] = mapped_column(String(100), default="queued")
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     run_dir: Mapped[str | None] = mapped_column(Text)
     transcript: Mapped[dict | None] = mapped_column(JSON)
     transcript_version: Mapped[int] = mapped_column(Integer, default=0)
@@ -163,6 +157,9 @@ class Job(Record, Base):
     cancel: Mapped[bool] = mapped_column(Boolean, default=False)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     lease_token: Mapped[str | None] = mapped_column(String(32))
+    started_at: Mapped[float | None] = mapped_column(Float)
+    settled_at: Mapped[float | None] = mapped_column(Float)
+    cleanup_after: Mapped[float | None] = mapped_column(Float)
 
 
 class Audit(Record, Base):
@@ -170,6 +167,19 @@ class Audit(Record, Base):
     user_id: Mapped[str | None] = mapped_column(ForeignKey("web_users.id"), index=True)
     action: Mapped[str] = mapped_column(String(100))
     object_id: Mapped[str | None] = mapped_column(String(100))
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class ProcessingEvent(Record, Base):
+    __tablename__ = "web_processing_events"
+    created: Mapped[float] = mapped_column(Float, default=time.time, index=True)
+    user_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    meeting_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    job_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    run_id: Mapped[str | None] = mapped_column(String(80), index=True)
+    stage: Mapped[str] = mapped_column(String(100))
+    level: Mapped[str] = mapped_column(String(16), default="INFO")
+    message: Mapped[str] = mapped_column(Text)
     details: Mapped[dict] = mapped_column(JSON, default=dict)
 
 

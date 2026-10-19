@@ -13,11 +13,12 @@ from celery.signals import worker_process_init
 from sqlalchemy import and_, or_, select
 
 from webapp.db import session_scope
-from webapp.domain import add_revision
+from webapp.domain import add_revision, locked_job
 from webapp.models import Audit, Job, Meeting, Message, Revision, Sample, StoredFile, TranscriptRevision, uid
 from webapp.ollama_client import SharedOllamaClient
 from webapp.settings import settings
 from webapp.storage import file_path
+from webapp.observability import emit, exception_details, run_directory, run_id, write_report
 
 log = logging.getLogger(__name__)
 active_lease = ContextVar("active_job_lease", default=None)
@@ -51,7 +52,7 @@ class LeaseLost(Exception):
 
 
 def leased_job(db, job_id):
-    job = db.scalar(select(Job).where(Job.id == job_id).with_for_update().execution_options(populate_existing=True))
+    job = locked_job(db, job_id)
     lease = active_lease.get()
     if not job or (lease and (job.id, job.lease_token) != lease) or job.status != "running":
         raise LeaseLost()
@@ -61,11 +62,15 @@ def leased_job(db, job_id):
 def checkpoint(job_id, stage=None):
     with session_scope() as db:
         job = leased_job(db, job_id)
-        if job.cancel:
+        meeting = db.get(Meeting, job.meeting_id) if job.meeting_id else None
+        if job.cancel or (meeting and meeting.deleted):
             raise Cancelled("Задание отменено пользователем")
         job.heartbeat = time.time()
         if stage and job.meeting_id:
-            db.get(Meeting, job.meeting_id).stage = stage
+            if job.kind in {"pipeline", "summarize"}:
+                meeting.stage = stage
+        if stage:
+            emit(db, stage, "Этап выполняется", job=job)
 
 
 def complete(db, job_id, result=None):
@@ -74,11 +79,13 @@ def complete(db, job_id, result=None):
         raise Cancelled("Задание отменено пользователем")
     job.status, job.result = "succeeded", result or {}
     job.heartbeat = time.time()
+    emit(db, "completed", "Задание завершено", job=job, details={"kind": job.kind})
     db.add(Audit(user_id=job.owner_id, action="job.completed", object_id=job.id, details={"kind": job.kind}))
 
 
 @celery.task(name="web.dispatch")
 def dispatch():
+    interrupted = []
     with session_scope() as db:
         now = time.time()
         due = or_(Job.status == "pending",
@@ -86,16 +93,25 @@ def dispatch():
                   and_(Job.status == "running", Job.heartbeat < now - 180))
         rows = list(db.scalars(select(Job).where(due).order_by(Job.created).limit(100).with_for_update(skip_locked=True)))
         for job in rows:
+            if job.cancel and job.status == "running":
+                # A stale heartbeat is not proof that a process stopped touching files.
+                # Allow the Celery hard time limit (plus shutdown margin) to expire.
+                deadline = (job.started_at or job.heartbeat) + settings().task_timeout_seconds + 60
+                if now < deadline:
+                    continue
+                interrupted.append((job.id, run_id(job), job.started_at or job.created))
+                job.status, job.lease_token = "cancelled", None
             if job.status == "running":
                 if job.heartbeat < time.time() - 180:
+                    interrupted.append((job.id, run_id(job), job.started_at or job.created))
+                    job.cleanup_after = max(job.cleanup_after or 0, (job.started_at or job.heartbeat) + settings().task_timeout_seconds + 60)
                     job.status = "pending" if job.attempts < 3 else "failed"
                     job.error = "Обработчик прерван; повторите задачу" if job.status == "failed" else None
+                    emit(db, "interrupted", "Потеряна связь с обработчиком", job=job, level="WARNING")
                 else:
                     continue
             if job.cancel:
                 job.status = "cancelled"
-                if job.kind == "pipeline" and job.meeting_id:
-                    db.get(Meeting, job.meeting_id).status = "cancelled"
                 continue
             if job.status == "failed":
                 continue
@@ -105,24 +121,46 @@ def dispatch():
             queue = "gpu" if job.kind in {"pipeline", "summarize", "sample"} else "cpu"
             run_job.apply_async(args=[job.id], queue=queue)
             job.status, job.heartbeat = "queued", time.time()
+    for job_id, identifier, started in interrupted:
+        try:
+            write_report(job_id, identifier, started, "interrupted")
+        except Exception as exc:
+            log.error("Interrupted report save failed for %s: %s", job_id, type(exc).__name__)
+        with session_scope() as db:
+            row = db.get(Job, job_id)
+            if row and row.kind == "pipeline" and row.meeting_id:
+                meeting = db.scalar(select(Meeting).where(Meeting.id == row.meeting_id).with_for_update(skip_locked=True))
+                db.refresh(row)
+                if meeting and not meeting.deleted and row.status in {"failed", "cancelled"}:
+                    meeting.status = row.status
+    # Cleanup is retried on each dispatch, independently of task publishing.
+    try:
+        from webapp.cleanup import collect
+        with session_scope() as db:
+            collect(db)
+    except Exception as exc:
+        log.error("Storage cleanup failed: %s", type(exc).__name__)
 
 
 @celery.task(name="web.run")
 def run_job(job_id):
     with session_scope() as db:
-        job = db.scalar(select(Job).where(Job.id == job_id).with_for_update())
+        job = locked_job(db, job_id)
         if not job or job.status not in {"pending", "queued"}:
             return
         if job.cancel:
             job.status = "cancelled"
-            if job.kind == "pipeline" and job.meeting_id:
-                db.get(Meeting, job.meeting_id).status = "cancelled"
             return
         job.status, job.heartbeat = "running", time.time()
+        job.started_at = time.time()
+        job.settled_at = None
         job.attempts += 1
         job.lease_token = uid()
         lease = (job.id, job.lease_token)
         kind = job.kind
+        identifier = run_id(job)
+        emit(db, "started", "Обработка началась", job=job, details={"kind": kind, "attempt": job.attempts})
+    started = time.time()
     lease_context = active_lease.set(lease)
     stop = threading.Event()
     def heartbeat():
@@ -130,22 +168,23 @@ def run_job(job_id):
             try:
                 with session_scope() as db:
                     row = db.get(Job, job_id)
-                    if row.status == "running" and row.lease_token == lease[1]:
+                    if row and row.status == "running" and row.lease_token == lease[1]:
                         row.heartbeat = time.time()
             except Exception:
                 log.exception("Heartbeat failed for %s", job_id)
     thread = threading.Thread(target=heartbeat, daemon=True)
     thread.start()
     try:
+        checkpoint(job_id)
         {"pipeline": pipeline_job, "chat": chat_job, "summarize": summarize_job,
          "sample": sample_job, "export": export_job}[kind](job_id)
     except LeaseLost:
         log.warning("Worker lease superseded for job %s", job_id)
     except Exception as exc:
-        log.exception("Job %s (%s) failed", job_id, kind)
+        log.error("Job %s (%s) failed: %s", job_id, kind, type(exc).__name__)
         with session_scope() as db:
-            row = db.scalar(select(Job).where(Job.id == job_id).with_for_update())
-            if row.lease_token != lease[1] or row.status != "running":
+            row = locked_job(db, job_id)
+            if not row or row.lease_token != lease[1] or row.status != "running":
                 return
             row.status = "cancelled" if isinstance(exc, Cancelled) else "failed"
             # Never expose provider exception text (which can contain tokens/URLs) to users.
@@ -156,13 +195,33 @@ def run_job(job_id):
                 db.get(Meeting, row.meeting_id).status = row.status
             if kind == "sample":
                 sample = db.get(Sample, row.payload["sample_id"])
-                if sample.status != "deleted":
+                if sample and sample.status != "deleted":
                     sample.status = "failed"
             db.add(Audit(user_id=row.owner_id, action="job.failed", object_id=row.id, details={"kind": kind, "error_type": type(exc).__name__}))
+            emit(db, row.status, row.error, job=row, level="WARNING" if isinstance(exc, Cancelled) else "ERROR",
+                 details={**exception_details(exc), "kind": kind})
     finally:
         stop.set()
         thread.join(timeout=2)
-        active_lease.reset(lease_context)
+        try:
+            with session_scope() as db:
+                row = db.get(Job, job_id)
+                status = row.status if row and row.lease_token == lease[1] else "superseded"
+            write_report(job_id, identifier, started, status)
+        except Exception as exc:
+            log.error("Report save failed for %s: %s", job_id, type(exc).__name__)
+            with session_scope() as db:
+                row = db.get(Job, job_id)
+                if row:
+                    emit(db, "report", "Не удалось сохранить отчёт запуска", job=row, level="ERROR",
+                         details={"error_type": type(exc).__name__})
+        try:
+            with session_scope() as db:
+                row = db.get(Job, job_id)
+                if row and row.lease_token == lease[1] and row.status in {"succeeded", "failed", "cancelled"}:
+                    row.settled_at = time.time()
+        finally:
+            active_lease.reset(lease_context)
 
 
 def pipeline_job(job_id):
@@ -177,8 +236,8 @@ def pipeline_job(job_id):
         meeting = db.get(Meeting, job.meeting_id)
         meeting.status = "processing"
         source = file_path(db.get(StoredFile, meeting.audio_id))
-        snapshot, metadata, title = meeting.preset_snapshot, dict(meeting.metadata_json), meeting.title
-        work = settings().data_root.resolve() / "runs" / meeting.id
+        snapshot, metadata, title = meeting.library_snapshot, dict(meeting.metadata_json), meeting.title
+        work = run_directory(meeting.id, run_id(job))
         meeting.run_dir = str(work)
     cfg = PipelineConfig.load(settings().pipeline_config)
     cfg.ollama_host = settings().protocall_ollama_host
@@ -189,8 +248,14 @@ def pipeline_job(job_id):
         ollama_client=client,
     )
     metadata["meeting_date"] = datetime.strptime(metadata["meeting_date"], "%Y-%m-%d").strftime("%d.%m.%Y")
+    def stage_finished(stage, details):
+        with session_scope() as db:
+            job = leased_job(db, job_id)
+            emit(db, stage, "Этап завершён" if details["status"] == "ok" else "Ошибка этапа",
+                 job=job, details=details, level="INFO" if details["status"] == "ok" else "ERROR")
     output = pipeline.process_meeting(source, meeting_title=title, **metadata, draft_only=True,
-                                      run_directory=work, stage_callback=lambda stage, _: checkpoint(job_id, stage))
+                                      run_directory=work, stage_callback=lambda stage, _: checkpoint(job_id, stage),
+                                      stage_finished_callback=stage_finished)
     checkpoint(job_id)
     protocol = ProtocolDocument.model_validate_json(output.read_text(encoding="utf-8"))
     with session_scope() as db:

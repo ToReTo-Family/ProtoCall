@@ -68,6 +68,7 @@ def current_user(request: Request, db=Depends(get_db)):
         if not secrets.compare_digest(request.headers.get("X-CSRF-Token", ""), session.csrf):
             raise HTTPException(403, "Недействительный CSRF-токен")
     request.state.login_session = session
+    request.state.user_id = user.id
     return user
 
 

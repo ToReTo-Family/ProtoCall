@@ -13,11 +13,9 @@ LOGS_DIR = PROJECT_ROOT / 'logs'
 # Данные
 RAW_DIR = DATA_DIR / 'raw'
 DOCS_RAW_DIR = RAW_DIR / 'docs'
-RZD_LABELING_DIR = RAW_DIR / 'rzd_labeling'
 
 # Обработанные данные
 PROCESSED_DIR = DATA_DIR / 'processed'
-RZD_RESULTS_DIR = PROCESSED_DIR / 'rzd_results'
 
 # База данных спикеров
 SPIKER_DB_DIR = DATA_DIR / 'spiker_db'

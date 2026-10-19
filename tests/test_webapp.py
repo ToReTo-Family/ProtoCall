@@ -142,28 +142,27 @@ def test_user_cannot_read_other_meetings_files_or_retry_jobs():
     assert bob.post("/api/jobs/"+job["id"]+"/cancel").status_code == 404
 
 
-def test_presets_cannot_mix_libraries_and_read_grant_cannot_edit():
+def test_private_speakers_cannot_mix_libraries_and_read_grant_cannot_edit():
     alice,_=account()
     bob,_=account("bob@example.com")
     a=alice.post("/api/libraries",json={"name":"A"}).json()
     b=alice.post("/api/libraries",json={"name":"B"}).json()
     speaker=alice.post(f"/api/libraries/{a['id']}/speakers",json={"employee_id":"1","name":"Иванов"}).json()
-    bad=alice.post(f"/api/libraries/{b['id']}/presets",json={"name":"Wrong","speaker_ids":[speaker['id']]})
+    bad=alice.post(f"/api/libraries/{b['id']}/catalog-speakers",json={"speaker_ids":[speaker['id']]})
     assert bad.status_code == 422
     assert alice.post(f"/api/libraries/{a['id']}/grants",json={"email":"bob@example.com","permission":"read"}).status_code == 200
     assert bob.get(f"/api/libraries/{a['id']}").status_code == 200
     assert bob.post(f"/api/libraries/{a['id']}/speakers",json={"employee_id":"2","name":"Other"}).status_code == 404
 
 
-def test_snapshot_is_immutable_after_preset_changes():
+def test_snapshot_is_immutable_after_library_changes():
     client,_=account()
     library=client.post("/api/libraries",json={"name":"A"}).json()
     speaker=client.post(f"/api/libraries/{library['id']}/speakers",json={"employee_id":"1","name":"Original"}).json()
-    preset=client.post(f"/api/libraries/{library['id']}/presets",json={"name":"P","speaker_ids":[speaker['id']]}).json()
-    row=client.post("/api/meetings",data={"title":"Snapshot", "meeting_date":"2026-10-15", "meeting_number":"2", "preset_id":preset['id']},files={"file":("test.wav",b"audio")}).json()
+    row=client.post("/api/meetings",data={"title":"Snapshot", "meeting_date":"2026-10-15", "meeting_number":"2", "library_id":library['id']},files={"file":("test.wav",b"audio")}).json()
     client.patch(f"/api/speakers/{speaker['id']}",json={"employee_id":"1","name":"Renamed"})
     saved=client.get('/api/meetings/'+row['id']).json()
-    assert saved['preset_snapshot']['speakers'][0]['name']=='Original'
+    assert saved['library_snapshot']['speakers'][0]['name']=='Original'
 
 
 def test_revision_conflict_approval_and_export(web_database):
@@ -373,7 +372,7 @@ def test_shared_catalog_permissions_samples_and_admin(web_database):
     assert bob.patch('/api/samples/' + sample['id'], json={'active': False}).status_code == 200
 
 
-def test_shared_speakers_reused_in_libraries_presets_and_snapshots(web_database):
+def test_shared_speakers_reused_in_libraries_and_snapshots(web_database):
     alice, _ = account()
     bob, _ = account('bob@example.com')
     speaker = alice.post('/api/speakers', json={'employee_id': 'common-1', 'name': 'Общий'}).json()
@@ -384,7 +383,7 @@ def test_shared_speakers_reused_in_libraries_presets_and_snapshots(web_database)
     for name in ('A', 'B'):
         library = bob.post('/api/libraries', json={'name': name}).json()
         url = '/api/libraries/' + library['id']
-        preset = bob.post(url + '/presets', json={'name': 'Состав', 'speaker_ids': [speaker['id']]}).json()
+        assert bob.post(url + '/catalog-speakers', json={'speaker_ids': [speaker['id']]}).status_code == 200
         detail = bob.get(url).json()
         assert detail['speakers'][0]['id'] == speaker['id']
         assert detail['speakers'][0]['samples'][0]['file_id'] == sample['file_id']
@@ -392,9 +391,9 @@ def test_shared_speakers_reused_in_libraries_presets_and_snapshots(web_database)
         # Repeated selection is idempotent and never copies samples or files.
         assert bob.post(url + '/catalog-speakers', json={'speaker_ids': [speaker['id'], speaker['id']]}).status_code == 200
         result = bob.post('/api/meetings', data={'title': name, 'meeting_date': '2026-10-19',
-                          'meeting_number': '1', 'preset_id': preset['id']}, files={'file': ('m.wav', b'meeting')})
+                          'meeting_number': '1', 'library_id': library['id']}, files={'file': ('m.wav', b'meeting')})
         assert result.status_code == 200, result.text
-        snapshot = result.json()['preset_snapshot']['speakers'][0]
+        snapshot = result.json()['library_snapshot']['speakers'][0]
         assert snapshot['samples'][0]['file_id'] == sample['file_id']
         assert snapshot['name'] == 'Общий'
     with web_database() as db:
@@ -416,7 +415,7 @@ def test_catalog_selection_respects_library_grants_and_rejects_private_speakers(
     assert bob.post(url + '/catalog-speakers', json={'speaker_ids': [shared['id'], private['id']]}).status_code == 422
     assert bob.get(url).json()['speakers'] == []
     alice.patch('/api/speakers/' + shared['id'], json={'name': 'Общий', 'employee_id': '2', 'archived': True})
-    assert bob.post(url + '/presets', json={'name': 'Состав', 'speaker_ids': [shared['id']]}).status_code == 422
+    assert bob.post(url + '/catalog-speakers', json={'speaker_ids': [shared['id']]}).status_code == 422
 
 
 def test_template_chat_before_draft_and_followup_after_processing(web_database, monkeypatch):
@@ -497,3 +496,269 @@ def test_chat_rejects_word_and_archived_templates(web_database):
         if kind == 'content':
             client.patch('/api/templates/' + template['id'], json={'active': False})
         assert client.post('/api/meetings/' + row['id'] + '/chat', json={'text': 'Правки', 'template_id': template['id']}).status_code == 422
+
+
+def test_delete_permissions_and_legacy_write_grant(web_database):
+    from webapp.models import Library
+    alice, a = account()
+    bob, b = account('bob@example.com')
+    library = alice.post('/api/libraries', json={'name': 'Owned'}).json()
+    speaker = alice.post('/api/libraries/' + library['id'] + '/speakers', json={'name': 'Own', 'employee_id': '1'}).json()
+    row = meeting(alice)
+    with web_database.begin() as db:
+        db.get(Library, library['id']).grants = {b['id']: 'write'}
+    assert bob.get('/api/libraries/' + library['id']).json()['can_edit'] is False
+    assert bob.delete('/api/libraries/' + library['id']).status_code == 404
+    assert bob.patch('/api/speakers/' + speaker['id'], json={'name': 'Bad', 'employee_id': '1'}).status_code == 403
+    assert bob.delete('/api/speakers/' + speaker['id']).status_code == 403
+    assert bob.delete('/api/meetings/' + row['id']).status_code == 404
+    assert alice.post('/api/libraries/' + library['id'] + '/grants', json={'email': b['email'], 'permission': 'write'}).status_code == 422
+    with web_database.begin() as db:
+        db.get(User, b['id']).role = 'admin'
+    assert bob.delete('/api/speakers/' + speaker['id']).status_code == 200
+    assert bob.delete('/api/libraries/' + library['id']).status_code == 200
+    assert bob.delete('/api/meetings/' + row['id']).status_code == 200
+    assert alice.get('/api/meetings/' + row['id']).status_code == 404
+
+
+def test_unlink_and_library_delete_preserve_shared_samples_and_snapshot(web_database):
+    from webapp.cleanup import collect
+    from webapp.models import Speaker, StoredFile
+    from webapp.storage import file_path
+    alice, _ = account()
+    bob, _ = account('bob@example.com')
+    speaker = alice.post('/api/speakers', json={'name': 'Shared', 'employee_id': '1'}).json()
+    sample = alice.post('/api/speakers/' + speaker['id'] + '/samples', files={'file': ('v.wav', b'voice')}).json()
+    with web_database.begin() as db:
+        db.get(Sample, sample['id']).status = 'ready'
+        for job in db.scalars(select(Job).where(Job.kind == 'sample')):
+            job.status = 'succeeded'
+        stored_path = file_path(db.get(StoredFile, sample['file_id']))
+    libraries = [bob.post('/api/libraries', json={'name': name}).json() for name in ('A', 'B')]
+    for library in libraries:
+        assert bob.post('/api/libraries/' + library['id'] + '/catalog-speakers', json={'speaker_ids': [speaker['id']]}).status_code == 200
+    row = bob.post('/api/meetings', data={'title': 'Snapshot', 'meeting_date': '2026-10-19', 'meeting_number': '1', 'library_id': libraries[1]['id']}, files={'file': ('m.wav', b'audio')}).json()
+    assert bob.delete('/api/libraries/' + libraries[0]['id'] + '/speakers/' + speaker['id']).status_code == 200
+    assert len(bob.get('/api/libraries/' + libraries[1]['id']).json()['speakers']) == 1
+    assert bob.delete('/api/libraries/' + libraries[0]['id']).status_code == 200
+    with web_database.begin() as db:
+        collect(db)
+    assert stored_path.is_file()
+    assert len(bob.get('/api/speakers').json()) == 1
+    assert alice.delete('/api/speakers/' + speaker['id']).status_code == 200
+    with web_database.begin() as db:
+        collect(db)
+    assert stored_path.is_file()  # Historical snapshot retains immutable audio.
+    assert bob.get('/api/speakers').json() == []
+    assert bob.get('/api/meetings/' + row['id']).json()['library_snapshot']['speakers'][0]['name'] == 'Shared'
+    assert bob.delete('/api/meetings/' + row['id']).status_code == 200
+    with web_database.begin() as db:
+        collect(db)
+        assert db.get(Speaker, speaker['id']) is None
+        assert db.get(StoredFile, sample['file_id']) is None
+    assert not stored_path.exists()
+
+
+def test_deleting_running_meeting_cancels_worker_before_cleanup(web_database, monkeypatch):
+    import webapp.tasks as tasks
+    from webapp.cleanup import collect
+    from webapp.models import StoredFile
+    from webapp.storage import file_path
+    client, _ = account()
+    row = meeting(client)
+    job = client.get('/api/meetings/' + row['id']).json()['jobs'][0]
+    with web_database() as db:
+        path = file_path(db.get(StoredFile, row['audio_id']))
+    def processing(identifier):
+        assert client.delete('/api/meetings/' + row['id']).status_code == 200
+        assert client.get('/api/files/' + row['audio_id']).status_code == 404
+        assert client.post('/api/jobs/' + identifier + '/retry').status_code == 409
+        with web_database.begin() as db:
+            collect(db)
+        assert path.exists()  # A running worker may still be reading audio.
+        tasks.checkpoint(identifier, 'asr')
+        raise AssertionError('Cancelled worker continued')
+    monkeypatch.setattr(tasks, 'pipeline_job', processing)
+    tasks.run_job(job['id'])
+    with web_database.begin() as db:
+        assert db.get(Job, job['id']).status == 'cancelled'
+        collect(db)
+    assert client.get('/api/meetings').json() == []
+    assert not path.exists()
+
+
+def test_avatar_validation_normalization_replacement_and_logout(web_database):
+    from PIL import Image
+    from webapp.cleanup import collect
+    from webapp.models import StoredFile
+    from webapp.storage import file_path
+    client, _ = account()
+    assert client.post('/api/auth/avatar', files={'file': ('avatar.png', b'not an image')}).status_code == 422
+    data = io.BytesIO()
+    Image.new('RGB', (800, 600), 'red').save(data, 'PNG')
+    response = client.post('/api/auth/avatar', files={'file': ('photo.png', data.getvalue())})
+    assert response.status_code == 200, response.text
+    first = response.json()['avatar_file_id']
+    image = Image.open(io.BytesIO(client.get('/api/files/' + first).content))
+    assert image.size == (512, 512) and image.format == 'JPEG'
+    with web_database() as db:
+        path = file_path(db.get(StoredFile, first))
+    assert client.delete('/api/auth/avatar').json()['avatar_file_id'] is None
+    with web_database.begin() as db:
+        collect(db)
+    assert not path.exists()
+    assert client.post('/api/auth/logout').status_code == 200
+    assert client.get('/api/auth/me').status_code == 401
+
+
+def test_reports_are_per_attempt_scoped_and_keep_partial_failures(web_database, monkeypatch):
+    import json
+    import webapp.tasks as tasks
+    from webapp.observability import run_directory, run_id
+    client, _ = account()
+    stranger, _ = account('other@example.com')
+    row = meeting(client)
+    url = '/api/meetings/' + row['id']
+    job_id = client.get(url).json()['jobs'][0]['id']
+    def processing(identifier):
+        tasks.checkpoint(identifier, 'asr')
+        with web_database() as db:
+            job = db.get(Job, identifier)
+            work = run_directory(row['id'], run_id(job))
+            work.mkdir(parents=True)
+            (work/'manifest.json').write_text(json.dumps({'audio_duration': 10, 'stages': {'asr': {'status': 'ok', 'seconds': 2}}, 'config': {'speaker': {'speaker_similarity_threshold': .7}}}))
+            (work/'transcript.json').write_text(json.dumps({'audio_file': '/private/audio.wav', 'total_duration': 10, 'segments': [{'start_time': 0, 'end_time': 6, 'text': 'one two'}, {'start_time': 4, 'end_time': 8, 'text': 'three'}]}))
+            if job.attempts == 1:
+                raise RuntimeError('provider-secret-must-not-leak')
+        with web_database.begin() as db:
+            tasks.complete(db, identifier)
+    monkeypatch.setattr(tasks, 'pipeline_job', processing)
+    tasks.run_job(job_id)
+    first = client.get(url + '/runs').json()[0]
+    assert first['status'] == 'failed' and first['speech_seconds'] == 8
+    assert first['words'] == 3 and first['speaker_threshold'] == .7
+    assert first['reference_metrics']['wer'] is None
+    assert first['artifacts'] == ['transcript.json']
+    assert stranger.get(url + '/runs').status_code == 404
+    run_url = url + '/runs/' + first['run_id']
+    assert stranger.get(run_url + '/report.json').status_code == 404
+    assert client.get(run_url + '/manifest.json').status_code == 404
+    downloaded = client.get(run_url + '/transcript.json')
+    assert 'audio_file' not in downloaded.json()
+    assert client.get(run_url + '/report.json').status_code == 200
+    assert 'provider-secret' not in client.get(url + '/logs').text
+    assert 'provider-secret' not in client.get(url + '/runs').text
+    assert client.post('/api/jobs/' + job_id + '/retry').status_code == 200
+    tasks.run_job(job_id)
+    reports = client.get(url + '/runs').json()
+    assert len(reports) == 2 and reports[0]['status'] == 'succeeded'
+    assert reports[0]['run_id'] != reports[1]['run_id']
+    assert client.get(run_url + '/journal.json').json()
+
+
+def test_processing_journal_access_filters_and_retention(web_database, monkeypatch):
+    from webapp.models import ProcessingEvent
+    from webapp.observability import emit
+    from webapp.cleanup import collect
+    client, user = account()
+    stranger, _ = account('stranger@example.com')
+    row = meeting(client)
+    with web_database.begin() as db:
+        job = db.scalar(select(Job).where(Job.meeting_id == row['id']))
+        emit(db, 'asr', 'Test diagnostic', job=job, level='ERROR', details={'error_type': 'ValueError'})
+        old = emit(db, 'old', 'Expired event', job=job)
+        old.created = time.time() - 40*86400
+        db.get(User, user['id']).role = 'admin'
+    assert stranger.get('/api/meetings/' + row['id'] + '/logs').status_code == 404
+    assert stranger.get('/api/admin/logs').status_code == 403
+    result = client.get('/api/admin/logs', params={'meeting_id': row['id'], 'level': 'ERROR', 'stage': 'asr'}).json()
+    assert len(result) == 1 and result[0]['message'] == 'Test diagnostic'
+    assert client.get('/api/admin/logs', params={'since': time.time()+10}).json() == []
+    with web_database.begin() as db:
+        collect(db)
+        assert not db.scalar(select(ProcessingEvent.id).where(ProcessingEvent.stage == 'old'))
+
+
+def test_cleanup_waits_for_report_and_lost_worker_hard_limit(web_database):
+    from webapp.cleanup import collect
+    client, _ = account()
+    row = meeting(client)
+    with web_database.begin() as db:
+        job = db.scalar(select(Job).where(Job.meeting_id == row['id']))
+        job.status, job.started_at = 'succeeded', time.time()
+        job_id = job.id
+    assert client.delete('/api/meetings/' + row['id']).status_code == 200
+    with web_database.begin() as db:
+        collect(db)
+        assert db.get(Meeting, row['id']) is not None
+        job = db.get(Job, job_id)
+        job.settled_at = time.time()
+        job.cleanup_after = time.time()+60
+        collect(db)
+        assert db.get(Meeting, row['id']) is not None
+        job.cleanup_after = time.time()-1
+        collect(db)
+        assert db.get(Meeting, row['id']) is None
+
+
+def test_lost_worker_keeps_partial_report_with_unknown_total_time(web_database, monkeypatch):
+    import webapp.tasks as tasks
+    from webapp.models import uid
+    client, _ = account()
+    row = meeting(client)
+    with web_database.begin() as db:
+        job = db.scalar(select(Job).where(Job.meeting_id == row['id']))
+        job.status, job.attempts, job.lease_token = 'running', 1, uid()
+        job.started_at = time.time()-300
+        job.heartbeat = time.time()-200
+    monkeypatch.setattr(tasks.run_job, 'apply_async', lambda **kwargs: None)
+    tasks.dispatch()
+    reports = client.get('/api/meetings/' + row['id'] + '/runs').json()
+    assert len(reports) == 1 and reports[0]['status'] == 'interrupted'
+    assert reports[0]['processing_seconds'] is None
+    assert reports[0]['real_time_factor'] is None
+
+
+def test_llm_measurements_are_recorded_without_prompts_or_tokens(web_database, monkeypatch):
+    from types import SimpleNamespace
+    import ollama
+    import webapp.tasks as tasks
+    from webapp.ollama_client import SharedOllamaClient
+    client, _ = account()
+    row = meeting(client)
+    job = client.get('/api/meetings/' + row['id']).json()['jobs'][0]
+    monkeypatch.setattr(ollama, 'Client', lambda **kwargs: SimpleNamespace(chat=lambda **kwargs: {
+        'message': {'content': 'private-reply'}, 'eval_count': 12, 'prompt_eval_count': 24, 'total_duration': 100}))
+    def processing(identifier):
+        SharedOllamaClient().chat(model='test', messages=[{'role': 'user', 'content': 'private-prompt'}])
+        with web_database.begin() as db:
+            tasks.complete(db, identifier)
+    monkeypatch.setattr(tasks, 'pipeline_job', processing)
+    tasks.run_job(job['id'])
+    response = client.get('/api/meetings/' + row['id'] + '/runs')
+    assert response.json()[0]['llm_calls'][0]['eval_count'] == 12
+    assert 'private-prompt' not in response.text and 'private-reply' not in response.text
+
+
+def test_workspace_migration_preserves_historical_snapshot(tmp_path):
+    import subprocess
+    import sys
+    import json
+    from sqlalchemy import inspect
+    path = tmp_path/'snapshot.db'
+    environment = {**os.environ, 'DATABASE_URL': 'sqlite:///' + path.as_posix()}
+    def migrate(revision):
+        result = subprocess.run([sys.executable, '-m', 'alembic', 'upgrade', revision], env=environment, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+    migrate('0003_shared_speakers')
+    engine = create_engine(environment['DATABASE_URL'])
+    snapshot = {'id': 'old-preset', 'name': 'Historical', 'speakers': [{'id': 'speaker', 'samples': [{'file_id': 'voice', 'path': 'voice.wav'}]}]}
+    with engine.begin() as db:
+        db.execute(text("INSERT INTO web_users (id, created, email, name, password_hash, role, active, theme) VALUES ('u', 1, 'old@example.com', 'Old', 'hash', 'user', true, 'light')"))
+        db.execute(text("INSERT INTO web_files (id, created, owner_id, name, path, size, sha256, kind) VALUES ('a', 1, 'u', 'audio.wav', 'audio.wav', 1, 'hash', 'audio')"))
+        db.execute(text("INSERT INTO web_meetings (id, created, owner_id, title, metadata_json, audio_id, preset_snapshot, status, stage, archived, transcript_version, current_version) VALUES ('m', 1, 'u', 'Historical', '{}', 'a', :snapshot, 'ready', 'draft_ready', false, 0, 0)"), {'snapshot': json.dumps(snapshot)})
+    migrate('head')
+    with engine.connect() as db:
+        assert json.loads(db.scalar(text("SELECT library_snapshot FROM web_meetings WHERE id='m'"))) == snapshot
+    assert 'web_presets' not in inspect(engine).get_table_names()
+    engine.dispose()

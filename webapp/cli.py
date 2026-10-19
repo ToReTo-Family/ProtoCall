@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from webapp.db import session_scope
-from webapp.models import Audit, Library, Preset, Sample, Speaker, StoredFile, User
+from webapp.models import Audit, Library, Sample, Speaker, StoredFile, User
 from webapp.security import hasher, password_valid, revoke_sessions
 from webapp.settings import settings
 
@@ -87,7 +87,6 @@ def main():
                         db.add(file)
                         db.flush()
                         db.add(Sample(speaker_id=speaker.id, file_id=file.id, active=bool(sample["is_active"]), duration=sample["duration_sec"], status="ready"))
-            db.add(Preset(library_id=library.id, name="Все участники", description="Создан при импорте", speaker_ids=ids))
             db.add(Audit(user_id=user.id, action="legacy.import", object_id=fingerprint, details={"library_id": library.id, "count": len(ids)}))
         print(f"Imported {len(ids)} speakers; original files unchanged")
 

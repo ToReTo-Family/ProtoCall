@@ -34,5 +34,5 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --extra ml --no-dev --python 3.12
 
 USER appuser
-# No dependency installation during worker or lab startup.
+# No dependency installation during worker startup.
 CMD ["celery", "-A", "webapp.tasks:celery", "worker", "-Q", "gpu", "--concurrency=1", "--loglevel=INFO", "--max-tasks-per-child=1", "--hostname=gpu@%h"]

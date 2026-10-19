@@ -9,13 +9,47 @@ from sqlalchemy.exc import IntegrityError
 
 from webapp import schemas as s
 from webapp.db import SessionLocal, get_db
-from webapp.domain import add_revision, latest_revision, library_access, library_speakers, meeting_access, public, public_user, snapshot_preset, speaker_access, template_access
-from webapp.models import Audit, Job, Library, LibrarySpeaker, LoginSession, Meeting, Message, Preset, Revision, Sample, Speaker, StoredFile, Template, TranscriptRevision, User
+from webapp.domain import add_revision, latest_revision, library_access, library_speakers, locked_job, meeting_access, public, public_user, snapshot_library, speaker_access, template_access
+from webapp.models import Audit, Job, Library, LibrarySpeaker, LoginSession, Meeting, Message, Revision, Sample, Speaker, StoredFile, Template, TranscriptRevision, User, uid
 from webapp.security import DUMMY_HASH, admin, audit, current_user, hasher, new_session, password_valid, rate_limit, revoke_sessions, verify_password
 from webapp.settings import settings
 from webapp.storage import AUDIO_EXTENSIONS, extract_template, file_path, store_upload
 
 app = FastAPI(title="ProtoCall API", version="1.0.0", docs_url=None, redoc_url=None)
+
+from webapp.management import router as management_router
+app.include_router(management_router)
+
+
+@app.middleware("http")
+async def request_logging(request, call_next):
+    import logging
+    from webapp.db import session_scope
+    from webapp.observability import emit
+    identifier, started = uid(), time.perf_counter()
+    request.state.request_id = identifier
+    status, error_type = 500, None
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        response.headers["X-Request-ID"] = identifier
+        return response
+    except Exception as exc:
+        error_type = type(exc).__name__
+        raise
+    finally:
+        # Successful polling is deliberately omitted to keep the journal useful.
+        if request.method != "GET" or status >= 400:
+            route = request.scope.get("route")
+            details = {"request_id": identifier, "method": request.method,
+                       "route": getattr(route, "path", "unmatched"), "status": status,
+                       "seconds": time.perf_counter() - started, "error_type": error_type}
+            try:
+                with session_scope() as connection:
+                    emit(connection, "http", "HTTP-запрос завершён", user_id=getattr(request.state, "user_id", None),
+                         level="ERROR" if status >= 500 else "WARNING" if status >= 400 else "INFO", details=details)
+            except Exception:
+                logging.getLogger(__name__).error("Request journal unavailable; request_id=%s", identifier)
 
 
 @app.middleware("http")
@@ -36,10 +70,20 @@ async def conflict(request, exc):
     return JSONResponse({"detail": "Такая запись уже существует или используется другими объектами"}, status_code=409)
 
 
+@app.exception_handler(Exception)
+async def unexpected_error(request, exc):
+    from fastapi.responses import JSONResponse
+    identifier = getattr(request.state, "request_id", "unknown")
+    return JSONResponse({"detail": f"Ошибка сервера. Код запроса: {identifier}. Подробности доступны администратору в журнале."},
+                        status_code=500, headers={"X-Request-ID": identifier})
+
+
 def enqueue(db, user, kind, meeting_id=None, **payload):
     row = Job(owner_id=user.id, kind=kind, meeting_id=meeting_id, payload=payload)
     db.add(row)
     db.flush()
+    from webapp.observability import emit
+    emit(db, "queued", "Задание поставлено в очередь", job=row, details={"kind": kind})
     return public(row)
 
 
@@ -87,6 +131,7 @@ def me(request: Request, user=Depends(current_user)):
 def logout(request: Request, response: Response, user=Depends(current_user), db=Depends(get_db)):
     db.delete(request.state.login_session)
     response.delete_cookie("pc_session", path="/")
+    audit(db, user, "auth.logout")
     return {"ok": True}
 
 
@@ -117,7 +162,7 @@ def change_password(body: s.PasswordChange, user=Depends(current_user), db=Depen
 @app.get("/api/libraries")
 def libraries(user=Depends(current_user), db=Depends(get_db)):
     rows = db.scalars(select(Library).order_by(Library.created.desc()))
-    return [public(r) for r in rows if user.role == "admin" or r.owner_id == user.id or user.id in r.grants]
+    return [{**public(r), "can_edit": user.role == "admin" or r.owner_id == user.id} for r in rows if not r.deleted and (user.role == "admin" or r.owner_id == user.id or user.id in r.grants)]
 
 
 @app.post("/api/libraries")
@@ -162,7 +207,7 @@ def library_detail(identifier: str, user=Depends(current_user), db=Depends(get_d
     speakers = []
     for speaker in db.scalars(library_speakers(db, identifier).order_by(Speaker.name)):
         speakers.append(speaker_detail(db, speaker, user))
-    return {**public(row), "speakers": speakers, "presets": [public(x) for x in db.scalars(select(Preset).where(Preset.library_id == identifier))]}
+    return {**public(row), "can_edit": user.role == "admin" or row.owner_id == user.id, "speakers": speakers}
 
 
 @app.post("/api/libraries/{identifier}/speakers")
@@ -182,11 +227,7 @@ def get_speaker(db, identifier, user):
 def speaker_detail(db, row, user):
     item = public(row)
     item["shared"] = row.library_id is None
-    if row.library_id is None:
-        item["can_edit"] = user.role == "admin" or row.owner_id == user.id
-    else:
-        library = db.get(Library, row.library_id)
-        item["can_edit"] = user.role == "admin" or library.owner_id == user.id or library.grants.get(user.id) == "write"
+    item["can_edit"] = user.role == "admin" or row.owner_id == user.id
     item["samples"] = [public(x) for x in db.scalars(select(Sample).where(Sample.speaker_id == row.id))]
     return item
 
@@ -194,7 +235,7 @@ def speaker_detail(db, row, user):
 @app.get("/api/speakers")
 def shared_speakers(user=Depends(current_user), db=Depends(get_db)):
     return [speaker_detail(db, row, user) for row in db.scalars(
-        select(Speaker).where(Speaker.library_id.is_(None)).order_by(Speaker.name))]
+        select(Speaker).where(Speaker.library_id.is_(None), Speaker.deleted.is_(False)).order_by(Speaker.name))]
 
 
 @app.post("/api/speakers")
@@ -209,7 +250,7 @@ def add_shared_speaker(body: s.SpeakerInput, user=Depends(current_user), db=Depe
 def attach_shared_speakers(db, identifier, ids):
     for speaker_id in set(ids):
         speaker = db.get(Speaker, speaker_id)
-        if not speaker or speaker.library_id is not None or speaker.archived:
+        if not speaker or speaker.deleted or speaker.library_id is not None or speaker.archived:
             raise HTTPException(422, "Выберите активных спикеров из общего справочника")
         if not db.get(LibrarySpeaker, (identifier, speaker_id)):
             db.add(LibrarySpeaker(library_id=identifier, speaker_id=speaker_id))
@@ -237,8 +278,9 @@ def edit_speaker(identifier: str, body: s.SpeakerInput, user=Depends(current_use
 @app.delete("/api/speakers/{identifier}")
 def delete_speaker(identifier: str, user=Depends(current_user), db=Depends(get_db)):
     row = get_speaker(db, identifier, user)
-    row.archived = True
-    audit(db, user, "speaker.archive", identifier)
+    from webapp.management import mark_speaker_deleted
+    mark_speaker_deleted(db, row)
+    audit(db, user, "speaker.delete", identifier)
     return {"ok": True}
 
 
@@ -274,41 +316,6 @@ def delete_sample(identifier: str, user=Depends(current_user), db=Depends(get_db
     row.active, row.status = False, "deleted"
     audit(db, user, "sample.delete", identifier)
     return {"ok": True}
-
-
-def check_preset(db, library_id, body):
-    db.scalar(select(Library).where(Library.id == library_id).with_for_update())
-    ids = set(body.speaker_ids)
-    found = {row.id for row in db.scalars(library_speakers(db, library_id).where(Speaker.id.in_(ids), Speaker.archived.is_(False)))}
-    attach_shared_speakers(db, library_id, ids - found)
-
-
-@app.post("/api/libraries/{identifier}/presets")
-def add_preset(identifier: str, body: s.PresetInput, user=Depends(current_user), db=Depends(get_db)):
-    library_access(db, identifier, user, True)
-    check_preset(db, identifier, body)
-    row = Preset(library_id=identifier, **body.model_dump(exclude={"base_version"}))
-    db.add(row)
-    db.flush()
-    audit(db, user, "preset.create", row.id)
-    return public(row)
-
-
-@app.patch("/api/presets/{identifier}")
-def edit_preset(identifier: str, body: s.PresetInput, user=Depends(current_user), db=Depends(get_db)):
-    row = db.scalar(select(Preset).where(Preset.id == identifier).with_for_update())
-    if not row:
-        raise HTTPException(404, "Пресет не найден")
-    library_access(db, row.library_id, user, True)
-    check_preset(db, row.library_id, body)
-    if body.base_version != row.version:
-        raise HTTPException(409, "Пресет изменён, обновите страницу")
-    before = public(row)
-    for key, value in body.model_dump(exclude={"base_version"}).items():
-        setattr(row, key, value)
-    row.version += 1
-    audit(db, user, "preset.update", row.id, before=before, after=public(row))
-    return public(row)
 
 
 @app.get("/api/libraries/{identifier}/export")
@@ -366,7 +373,7 @@ def archive_template(identifier: str, body: s.Flag, user=Depends(current_user), 
 
 
 @app.post("/api/meetings")
-def create_meeting(file: UploadFile, title: str = Form(..., max_length=250), meeting_date: str = Form(...), meeting_number: str = Form(..., max_length=100), location: str = Form("", max_length=250), secretary_name: str = Form("", max_length=200), preset_id: str = Form(""), user=Depends(current_user), db=Depends(get_db)):
+def create_meeting(file: UploadFile, title: str = Form(..., max_length=250), meeting_date: str = Form(...), meeting_number: str = Form(..., max_length=100), location: str = Form("", max_length=250), secretary_name: str = Form("", max_length=200), library_id: str = Form(""), user=Depends(current_user), db=Depends(get_db)):
     try:
         datetime.strptime(meeting_date, "%Y-%m-%d")
     except ValueError:
@@ -376,9 +383,9 @@ def create_meeting(file: UploadFile, title: str = Form(..., max_length=250), mee
     pending = db.scalar(select(func.count()).select_from(Job).where(Job.owner_id == user.id, Job.status.in_(["pending", "queued", "running"]), Job.kind == "pipeline"))
     if pending >= 5:
         raise HTTPException(429, "Можно поставить в очередь не более пяти записей")
-    snapshot = snapshot_preset(db, preset_id, user)
+    snapshot = snapshot_library(db, library_id, user)
     stored = store_upload(db, user, file, "audio", AUDIO_EXTENSIONS)
-    row = Meeting(owner_id=user.id, title=title, audio_id=stored.id, preset_snapshot=snapshot,
+    row = Meeting(owner_id=user.id, title=title, audio_id=stored.id, library_snapshot=snapshot,
                   metadata_json={"meeting_date": meeting_date, "meeting_number": meeting_number, "location": location, "secretary_name": secretary_name})
     db.add(row)
     db.flush()
@@ -389,13 +396,13 @@ def create_meeting(file: UploadFile, title: str = Form(..., max_length=250), mee
 
 @app.get("/api/meetings")
 def meetings(q: str = "", offset: int = 0, limit: int = 50, user=Depends(current_user), db=Depends(get_db)):
-    query = select(Meeting)
+    query = select(Meeting).where(Meeting.deleted.is_(False))
     if user.role != "admin":
         query = query.where(Meeting.owner_id == user.id)
     if q:
         query = query.where(Meeting.title.ilike(f"%{q[:200]}%"))
     rows = db.scalars(query.order_by(Meeting.created.desc()).offset(max(0, offset)).limit(min(max(1, limit), 100)))
-    return [public(r, ("transcript", "preset_snapshot", "run_dir")) for r in rows]
+    return [public(r, ("transcript", "library_snapshot", "run_dir")) for r in rows]
 
 
 @app.get("/api/meetings/{identifier}")
@@ -520,7 +527,7 @@ def export(identifier: str, body: s.ExportInput, user=Depends(current_user), db=
 
 @app.post("/api/jobs/{identifier}/cancel")
 def cancel_job(identifier: str, user=Depends(current_user), db=Depends(get_db)):
-    row = db.scalar(select(Job).where(Job.id == identifier).with_for_update())
+    row = locked_job(db, identifier)
     if not row or (row.owner_id != user.id and user.role != "admin"):
         raise HTTPException(404, "Задание не найдено")
     if row.status not in {"pending", "queued", "running"}:
@@ -536,13 +543,21 @@ def cancel_job(identifier: str, user=Depends(current_user), db=Depends(get_db)):
 
 @app.post("/api/jobs/{identifier}/retry")
 def retry_job(identifier: str, user=Depends(current_user), db=Depends(get_db)):
-    row = db.scalar(select(Job).where(Job.id == identifier).with_for_update())
+    row = locked_job(db, identifier)
     if not row or (row.owner_id != user.id and user.role != "admin"):
         raise HTTPException(404, "Задание не найдено")
     if row.status not in {"failed", "cancelled"}:
         raise HTTPException(409, "Задание ещё выполняется")
+    if row.started_at and not row.settled_at and time.time() < row.started_at + settings().task_timeout_seconds + 60:
+        raise HTTPException(409, "Обработчик сохраняет результаты. Повторите запрос через несколько секунд")
     if row.kind not in {"pipeline", "sample", "chat", "summarize", "export"}:
         raise HTTPException(409, "Этот тип задания больше не поддерживается")
+    if row.meeting_id:
+        meeting_access(db, row.meeting_id, user)
+    if row.kind == "sample":
+        sample = db.get(Sample, row.payload["sample_id"])
+        if not sample or sample.status == "deleted":
+            raise HTTPException(409, "Образец удалён")
     row.status, row.cancel, row.error = "pending", False, None
     if row.kind == "pipeline" and row.meeting_id:
         meeting = db.get(Meeting, row.meeting_id)
@@ -566,6 +581,9 @@ def events(identifier: str, request: Request, user=Depends(current_user), db=Dep
                 row = connection.get(Meeting, identifier)
                 if not session or session.expires < time.time() or not account or not account.active or not row or (row.owner_id != account.id and account.role != "admin"):
                     return
+                if row.deleted:
+                    yield 'data: {"deleted": true}\n\n'
+                    return
                 jobs = [public(x, ("payload",)) for x in connection.scalars(select(Job).where(Job.meeting_id == identifier))]
                 payload = {"status": row.status, "stage": row.stage, "current_version": row.current_version, "jobs": jobs}
             yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
@@ -578,11 +596,17 @@ def download_file(identifier: str, user=Depends(current_user), db=Depends(get_db
     file = db.get(StoredFile, identifier)
     if not file:
         raise HTTPException(404, "Файл не найден")
+    if file.kind == "audio" and not db.scalar(select(Meeting.id).where(Meeting.audio_id == file.id, Meeting.deleted.is_(False))):
+        raise HTTPException(404, "Файл удалён")
+    if file.kind == "export":
+        exports = db.scalars(select(Job).join(Meeting, Job.meeting_id == Meeting.id).where(Meeting.deleted.is_(False), Job.kind == "export"))
+        if not any(j.result.get("file_id") == file.id for j in exports):
+            raise HTTPException(404, "Файл удалён")
     allowed = file.owner_id == user.id or user.role == "admin"
     if not allowed:
         sample = db.scalar(select(Sample).where(Sample.file_id == file.id))
         template = db.scalar(select(Template).where(Template.file_id == file.id, Template.shared.is_(True)))
-        if sample:
+        if sample and sample.status != "deleted":
             speaker_access(db, sample.speaker_id, user)
             allowed = True
         elif template:

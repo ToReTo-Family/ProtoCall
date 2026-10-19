@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     chat_model: str = "qwen3.5:9b"
     chat_context_chars: int = Field(default=12000, ge=1000, le=16000)
     task_timeout_seconds: int = Field(default=21600, ge=600)
+    log_retention_days: int = Field(default=30, ge=1, le=3650)
 
 
 @lru_cache

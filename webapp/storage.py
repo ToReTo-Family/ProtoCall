@@ -32,6 +32,8 @@ def store_upload(db, user, upload, kind, extensions=None):
         limit = min(limit, 20 * 1048576)
     elif kind == "sample":
         limit = min(limit, 50 * 1048576)
+    elif kind == "avatar":
+        limit = min(limit, 5 * 1048576)
     identifier = uid()
     relative = f"files/{user.id}/{identifier}{extension}"
     path = settings().data_root / relative

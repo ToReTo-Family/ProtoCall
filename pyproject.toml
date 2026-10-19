@@ -24,6 +24,7 @@ dependencies = [
     "python-dotenv>=1.0",
     "ollama>=0.6.3",
     "numpy>=1.26.0",
+    "pillow>=11.0,<13",
 ]
 
 [project.scripts]
@@ -46,9 +47,6 @@ sample-manager = "source.scripts.sample_manager:main"
 
 # Утилиты БД
 db-tools = "source.scripts.db_tools:main"
-
-# Предобработка тестовых аудио для создания одного файла
-unification-dataset = "source.preprocessed.unification_dataset:main"
 
 [build-system]
 requires = ["hatchling"]

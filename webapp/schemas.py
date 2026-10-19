@@ -44,7 +44,7 @@ class LibraryInput(Input):
 
 class Grant(Input):
     email: EmailStr
-    permission: Literal["read", "write", "remove"]
+    permission: Literal["read", "remove"]
 
 
 class SpeakerInput(Input):
@@ -54,11 +54,6 @@ class SpeakerInput(Input):
     department: str = Field(default="", max_length=200)
     note: str = Field(default="", max_length=5000)
     archived: bool = False
-
-
-class PresetInput(LibraryInput):
-    speaker_ids: list[str] = Field(default_factory=list, max_length=1000)
-    base_version: int | None = None
 
 
 class SpeakerSelection(Input):
